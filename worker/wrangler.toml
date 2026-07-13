@@ -2,9 +2,11 @@ name = "language-reminder"
 main = "src/index.js"
 compatibility_date = "2024-01-01"
 
-# Cron triggers — times are UTC; UTC+8 users: 02:00 = 10 AM, 14:00 = 10 PM
+# Cron triggers — times are UTC (Toronto/EDT = UTC-4)
+# 14:00 UTC = 10 AM EDT (switch to English) | change to 15:00 in EST (Nov–Mar)
+#  2:00 UTC = 10 PM EDT (switch to Chinese) | change to  3:00 in EST (Nov–Mar)
 [triggers]
-crons = ["0 2 * * *", "0 14 * * *"]
+crons = ["0 14 * * *", "0 2 * * *"]
 
 # Create this KV namespace first:
 #   wrangler kv:namespace create SUBSCRIPTIONS
