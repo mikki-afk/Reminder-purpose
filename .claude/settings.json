@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__bf7c680d-5fdc-5ef4-b4a0-abadb619bf0a__create_trigger",
+      "mcp__bf7c680d-5fdc-5ef4-b4a0-abadb619bf0a__list_triggers"
+    ]
+  }
+}
