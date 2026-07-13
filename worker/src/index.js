@@ -1,13 +1,15 @@
 // Language Reminder – Cloudflare Worker
-// Handles push subscriptions (KV) and sends Web Push at 10 AM / 10 PM UTC+8.
+// Handles push subscriptions (KV) and sends Web Push at 10 AM / 10 PM Toronto time.
 //
 // Required environment bindings (set in Cloudflare Dashboard):
 //   SUBSCRIPTIONS   – KV namespace
 //   VAPID_PUBLIC_KEY  – base64url string (from vapid-keygen step)
 //   VAPID_PRIVATE_KEY – base64url string (from vapid-keygen step)
 
-const ENGLISH_CRON = '0 2 * * *';  // 10:00 AM UTC+8
-const CHINESE_CRON = '0 14 * * *'; // 10:00 PM UTC+8
+// Toronto: EDT (UTC-4) in summer, EST (UTC-5) in winter.
+// Update these when clocks change (second Sunday March / first Sunday November).
+const ENGLISH_CRON = '0 14 * * *'; // 10:00 AM EDT (UTC-4) — change to '0 15 * * *' in EST
+const CHINESE_CRON = '0 2 * * *';  // 10:00 PM EDT (UTC-4) — change to '0 3 * * *' in EST
 
 export default {
   async fetch(request, env) {
