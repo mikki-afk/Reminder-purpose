@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>阅读</title>
-<meta name="claude:search" content="A personal reading app for iPhone and iPad: import TXT, EPUB or PDF ebooks, read them with adjustable font, line spacing and paper, green or night backgrounds, and pick up where you left off. It also logs paper books, saves highlighted passages and thoughts as notes, and charts daily reading time, streaks and books finished. Warm paper-toned bookshelf with generated book covers; similar to an ebook reader plus a reading tracker.">
+<meta name="claude:search" content="A personal reading app for iPhone and iPad: import TXT, EPUB, PDF or ZIP (books or comic images) files, read them with adjustable font, line spacing and paper, green or night backgrounds, and pick up where you left off. It also logs paper books, saves highlighted passages and thoughts as notes, and charts daily reading time, streaks and books finished. Warm paper-toned bookshelf with generated book covers; similar to an ebook reader plus a reading tracker.">
 <style>
   :root {
     color-scheme: light dark;
@@ -274,7 +274,7 @@
   <div class="chips" id="chips"></div>
   <div class="grid" id="grid"></div>
   <div class="empty" id="lib-empty" hidden>
-    <b>📚</b>书架还是空的<br />点右下角 <strong>+</strong> 导入电子书（TXT / EPUB / PDF）<br />或者添加一本纸质书来记录进度
+    <b>📚</b>书架还是空的<br />点右下角 <strong>+</strong> 导入电子书（TXT / EPUB / PDF / ZIP）<br />或者添加一本纸质书来记录进度
   </div>
   <button class="fab" id="fab-add" aria-label="添加书">+</button>
 </section>
@@ -349,7 +349,7 @@
 <!-- ================= 弹出面板 ================= -->
 <div class="sheet-wrap" id="sh-add"><div class="sheet"><div class="grip"></div>
   <h3>添加书</h3>
-  <button class="action" id="act-import"><b>📄</b><div>导入电子书<small>从“文件”里选择 TXT、EPUB 或 PDF</small></div></button>
+  <button class="action" id="act-import"><b>📄</b><div>导入电子书<small>从“文件”里选择 TXT、EPUB、PDF 或 ZIP 压缩包</small></div></button>
   <button class="action" id="act-paper"><b>📕</b><div>添加纸质书 / 其他书<small>手动记录页数和阅读时间</small></div></button>
 </div></div>
 
@@ -587,11 +587,13 @@ function dataURLtoBlob(u) {
   for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
   return new Blob([a], { type: h.match(/data:([^;]+)/)?.[1] || 'image/jpeg' });
 }
-async function saveContent(book, chapters, pdf) {
-  try { await LocalDB.put('contents', pdf ? { id: book.id, pdf } : { id: book.id, chapters }); } catch {}
+async function saveContent(book, chapters, pdf, images) {
+  try { await LocalDB.put('contents', pdf ? { id: book.id, pdf } : images ? { id: book.id, images } : { id: book.id, chapters }); } catch {}
   if (cloud && assetsNS) {
     try {
-      const blob = pdf ? new Blob([pdf], { type: 'application/pdf' }) : new Blob([JSON.stringify({ chapters })], { type: 'application/json' });
+      const blob = pdf ? new Blob([pdf], { type: 'application/pdf' })
+        : images ? new Blob([JSON.stringify({ images: images.map(im => ({ type: im.type, b64: u8ToB64(new Uint8Array(im.data)) })) })], { type: 'application/json' })
+        : new Blob([JSON.stringify({ chapters })], { type: 'application/json' });
       const r = await assetsNS.upload(blob);
       book.contentAsset = r.id;
     } catch (e) { console.warn(e); toast('这本书只保存在本机，没能同步到另一台设备', 4000); }
@@ -606,7 +608,8 @@ async function loadContent(book) {
   toast('第一次在这台设备打开，正在下载…', 0);
   const res = await fetch('/_blob/' + book.contentAsset);
   if (!res.ok) throw new Error('下载失败');
-  const c = book.format === 'pdf' ? { pdf: await res.arrayBuffer() } : await res.json();
+  let c = book.format === 'pdf' ? { pdf: await res.arrayBuffer() } : await res.json();
+  if (book.format === 'images') c = { images: c.images.map(im => ({ type: im.type, data: b64ToU8(im.b64).buffer })) };
   c.id = book.id;
   try { await LocalDB.put('contents', c); } catch {}
   $('#toast').classList.remove('show');
@@ -729,18 +732,25 @@ async function unzip(buf) {
   for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
     if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('这不是有效的 EPUB 文件');
+  if (eocd < 0) throw new Error('文件已损坏，或不是有效的压缩格式');
   const count = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const entries = new Map(), lower = new Map();
   const dec = new TextDecoder();
+  // 文件名：标记为 UTF-8 的直接解码；否则先试 UTF-8，不行再按 GBK（中文 Windows 打的压缩包）
+  const decName = (bytes, utf8) => {
+    if (utf8) return dec.decode(bytes);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {}
+    try { return new TextDecoder('gb18030').decode(bytes); } catch { return dec.decode(bytes); }
+  };
   for (let k = 0; k < count; k++) {
     if (dv.getUint32(p, true) !== 0x02014b50) break;
-    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const flags = dv.getUint16(p + 8, true);
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
     const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
     const off = dv.getUint32(p + 42, true);
-    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
-    entries.set(name, { method, csize, off });
+    const name = decName(u8.subarray(p + 46, p + 46 + nlen), flags & 0x800);
+    entries.set(name, { method, csize, usize, off, encrypted: !!(flags & 1) });
     lower.set(name.toLowerCase(), name);
     p += 46 + nlen + elen + clen;
   }
@@ -748,17 +758,18 @@ async function unzip(buf) {
   async function read(name) {
     const e = find(name);
     if (!e) return null;
+    if (e.encrypted) throw new Error('不支持有密码的压缩包');
     const start = e.off + 30 + dv.getUint16(e.off + 26, true) + dv.getUint16(e.off + 28, true);
     const data = u8.subarray(start, start + e.csize);
     if (e.method === 0) return data.slice();
     if (e.method === 8) {
-      if (typeof DecompressionStream === 'undefined') throw new Error('请把 iOS 升级到 16.4 或更新版本后再导入 EPUB');
+      if (typeof DecompressionStream === 'undefined') throw new Error('请把 iOS 升级到 16.4 或更新版本后再导入');
       const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
       return new Uint8Array(await new Response(stream).arrayBuffer());
     }
-    throw new Error('这个 EPUB 用了不支持的压缩方式');
+    throw new Error('这个文件用了不支持的压缩方式（只支持普通 ZIP）');
   }
-  return { read, async text(n) { const b = await read(n); return b ? dec.decode(b) : null; } };
+  return { read, names: [...entries.keys()], entries, async text(n) { const b = await read(n); return b ? dec.decode(b) : null; } };
 }
 
 function resolvePath(base, href) {
@@ -945,13 +956,97 @@ async function parsePdf(buf, filename) {
 }
 
 /* =========================================================
+   图片书（ZIP / CBZ 漫画）：做成和 PDF 一样的逐页阅读
+   ========================================================= */
+const IMG_EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+const BOOK_EXT = ['txt', 'epub', 'pdf'];
+const extOf = n => (n.split('.').pop() || '').toLowerCase();
+const baseName = n => n.split('/').pop();
+function u8ToB64(u8) { let str = ''; for (let i = 0; i < u8.length; i += 0x8000) str += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(str); }
+function b64ToU8(b) { const str = atob(b), u = new Uint8Array(str.length); for (let i = 0; i < str.length; i++) u[i] = str.charCodeAt(i); return u; }
+async function decodeImage(bytes, type) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const img = new Image();
+  img.src = url;
+  try { await img.decode(); } finally { URL.revokeObjectURL(url); }
+  return img;
+}
+function imageDoc(images) {
+  const cache = new Map();
+  const load = async i => {
+    if (cache.has(i)) { const v = cache.get(i); cache.delete(i); cache.set(i, v); return v; }
+    const im = await decodeImage(images[i].data, images[i].type);
+    cache.set(i, im);
+    if (cache.size > 6) cache.delete(cache.keys().next().value);
+    return im;
+  };
+  return {
+    numPages: images.length,
+    async getPage(n) {
+      const img = await load(n - 1), W = img.naturalWidth, H = img.naturalHeight;
+      return {
+        pageNumber: n,
+        getViewport({ scale = 1, offsetX = 0, offsetY = 0 } = {}) { return { width: W * scale, height: H * scale, scale, offsetX, offsetY }; },
+        render({ canvasContext: ctx, viewport: v }) {
+          ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, v.offsetX, v.offsetY, W * v.scale, H * v.scale);
+          return { promise: Promise.resolve() };
+        },
+        async getTextContent() { return { items: [] }; },
+      };
+    },
+    async getOutline() { return null; },
+    destroy() { cache.clear(); },
+  };
+}
+
+async function importZip(file, buf) {
+  const z = await unzip(buf);
+  const names = z.names.filter(n => !n.endsWith('/') && !n.includes('__MACOSX/') && !baseName(n).startsWith('.'));
+  const books = names.filter(n => BOOK_EXT.includes(extOf(n)));
+  const imgs = names.filter(n => IMG_EXT[extOf(n)]).sort((a, b) => a.localeCompare(b, 'zh', { numeric: true }));
+  if (books.length) {
+    // 压缩包里的书：逐本导入
+    let ok = 0;
+    for (const n of books) {
+      const bytes = await z.read(n);
+      if (bytes && await importFile(new File([bytes], baseName(n)), true)) ok++;
+    }
+    toast(ok === books.length ? `已从压缩包导入 ${ok} 本书` : `导入了 ${ok} 本，${books.length - ok} 本失败`, 3500);
+    renderLibrary();
+    return;
+  }
+  if (imgs.length) {
+    // 全是图片：按文件名顺序做成一本图片书
+    const images = [];
+    for (let i = 0; i < imgs.length; i++) {
+      if (i % 10 === 0) toast(`正在读取图片 ${i + 1} / ${imgs.length}…`, 0);
+      const bytes = await z.read(imgs[i]);
+      if (bytes) images.push({ type: IMG_EXT[extOf(imgs[i])], data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+    }
+    const first = await decodeImage(images[0].data, images[0].type);
+    const book = newBook({ type: 'file', format: 'images', title: file.name.replace(/\.[^.]+$/, '').trim(), status: 'want' });
+    book.pageCount = images.length;
+    book.pageAspect = `${first.naturalWidth} / ${first.naturalHeight}`;
+    book.cover = await makeThumb(new Uint8Array(images[0].data), images[0].type);
+    await saveContent(book, null, null, images);
+    await saveBook(book);
+    toast(`已导入《${book.title}》，共 ${images.length} 页`);
+    renderLibrary();
+    return;
+  }
+  throw new Error('压缩包里没有找到 TXT、EPUB、PDF 或图片');
+}
+
+/* =========================================================
    导入
    ========================================================= */
-async function importFile(file) {
+async function importFile(file, inZip = false) {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   toast('正在导入《' + file.name.replace(/\.[^.]+$/, '') + '》…', 0);
   try {
     const buf = await file.arrayBuffer();
+    if (!inZip && (ext === 'zip' || ext === 'cbz' || file.type === 'application/zip')) { await importZip(file, buf); return true; }
     let parsed, format;
     if (ext === 'pdf' || file.type === 'application/pdf') {
       const p = await parsePdf(buf, file.name);
@@ -960,23 +1055,23 @@ async function importFile(file) {
       book.pageAspect = p.aspect;
       await saveContent(book, null, buf);
       await saveBook(book);
-      toast(`已导入《${book.title}》，共 ${p.pageCount} 页`);
-      renderLibrary();
-      return;
+      if (!inZip) { toast(`已导入《${book.title}》，共 ${p.pageCount} 页`); renderLibrary(); }
+      return true;
     }
     if (ext === 'epub') { parsed = await parseEpub(buf); format = 'epub'; }
     else if (ext === 'txt' || file.type.startsWith('text/')) { parsed = parseTxt(buf, file.name); format = 'txt'; }
-    else throw new Error('目前只支持 TXT、EPUB 和 PDF 格式');
+    else throw new Error('目前只支持 TXT、EPUB、PDF 和 ZIP 格式');
 
     const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'want' });
     book.chapterCount = parsed.chapters.length;
     await saveContent(book, parsed.chapters);
     await saveBook(book);
-    toast(`已导入《${book.title}》，共 ${parsed.chapters.length} 章`);
-    renderLibrary();
+    if (!inZip) { toast(`已导入《${book.title}》，共 ${parsed.chapters.length} 章`); renderLibrary(); }
+    return true;
   } catch (e) {
     console.error(e);
     toast('导入失败：' + (e.message || e), 4000);
+    return false;
   }
 }
 
@@ -1122,7 +1217,7 @@ async function renderDetail() {
       <div style="min-width:0">
         <h2>${esc(b.title)}</h2>
         <div class="muted">${esc(b.author || '作者未知')}</div>
-        <div class="muted" style="margin-top:6px;font-size:12px">${b.type === 'file' ? (b.format || '').toUpperCase() + ' 电子书' + (b.pageCount ? ` · ${b.pageCount} 页` : b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
+        <div class="muted" style="margin-top:6px;font-size:12px">${b.type === 'file' ? (b.format === 'images' ? '图片书' : (b.format || '').toUpperCase() + ' 电子书') + (b.pageCount ? ` · ${b.pageCount} 页` : b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
         <div class="stars" id="d-stars" style="margin-top:10px">${[1, 2, 3, 4, 5].map(i => `<button data-r="${i}" class="${b.rating >= i ? 'on' : ''}">★</button>`).join('')}</div>
       </div>
     </div>
@@ -1378,9 +1473,9 @@ async function openReader(id) {
   try { content = await loadContent(book); } catch (e) { $('#toast').classList.remove('show'); }
   if (!content) { await ask('没能打开这本书的文件。\n如果这本书是在另一台设备上导入的，请检查网络后再试；也可以在这台设备上重新导入。', true); return; }
   R.book = book;
-  R.isPdf = book.format === 'pdf';
+  R.isPdf = book.format === 'pdf' || book.format === 'images';
   if (R.isPdf) {
-    try { R.pdf = await openPdfDoc(content.pdf); }
+    try { R.pdf = book.format === 'images' ? imageDoc(content.images) : await openPdfDoc(content.pdf); }
     catch (e) { R.book = null; R.isPdf = false; await ask('没能打开这个 PDF：' + (e.message || e), true); return; }
   } else {
     R.chapters = content.chapters;
