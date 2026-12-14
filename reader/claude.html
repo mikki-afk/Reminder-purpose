@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>阅读</title>
-<meta name="claude:search" content="A personal reading app for iPhone and iPad: import TXT or EPUB ebooks, read them with adjustable font, line spacing and paper, green or night backgrounds, and pick up where you left off. It also logs paper books, saves highlighted passages and thoughts as notes, and charts daily reading time, streaks and books finished. Warm paper-toned bookshelf with generated book covers; similar to an ebook reader plus a reading tracker.">
+<meta name="claude:search" content="A personal reading app for iPhone and iPad: import TXT, EPUB or PDF ebooks, read them with adjustable font, line spacing and paper, green or night backgrounds, and pick up where you left off. It also logs paper books, saves highlighted passages and thoughts as notes, and charts daily reading time, streaks and books finished. Warm paper-toned bookshelf with generated book covers; similar to an ebook reader plus a reading tracker.">
 <style>
   :root {
     color-scheme: light dark;
@@ -226,6 +226,19 @@
   #reader.hide-bars #rd-top { transform: translateY(-100%); }
   #reader.hide-bars #rd-bottom { transform: translateY(100%); }
   #rd-sel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 40px); z-index: 5; background: var(--accent); color: #fff; padding: 11px 20px; border-radius: 999px; font-weight: 700; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+  /* PDF：按原样一页页显示 */
+  #reader.pdf-mode #rd-scroll { padding-left: 8px; padding-right: 8px; overflow-x: auto; }
+  #reader.pdf-mode #rd-content { max-width: 900px; }
+  #reader.pdf-mode.zoomed #rd-content { max-width: none; width: calc(var(--pdf-zoom) * 100%); }
+  .pdf-page { position: relative; width: 100%; margin: 0 auto 10px; background: rgba(128,128,128,.12); border-radius: 2px; box-shadow: 0 1px 6px rgba(0,0,0,.12); overflow: hidden; }
+  .pdf-page::before { content: attr(data-p); position: absolute; inset: 0; display: grid; place-items: center; color: var(--r-sub); font-size: 14px; }
+  .pdf-page canvas { position: relative; display: block; width: 100%; height: 100%; }
+  #reader[data-theme="sepia"] .pdf-page canvas, #reader[data-theme="green"] .pdf-page canvas { mix-blend-mode: multiply; }
+  #reader[data-theme="dark"] .pdf-page canvas { filter: invert(.88) hue-rotate(180deg); }
+  #sh-set[data-mode="pdf"] .text-only, #sh-set[data-mode="text"] .pdf-only { display: none !important; }
+  .zooms { display: flex; gap: 8px; flex: 1; }
+  .zooms button { flex: 1; padding: 9px 0; border-radius: 10px; background: var(--bg); border: 2px solid transparent; font-size: 14px; }
+  .zooms button.on { border-color: var(--accent); }
   .toc-item { display: block; width: 100%; text-align: left; padding: 13px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
   .toc-item.on { color: var(--accent); font-weight: 700; }
   .opt-row { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
@@ -251,7 +264,7 @@
   <div class="chips" id="chips"></div>
   <div class="grid" id="grid"></div>
   <div class="empty" id="lib-empty" hidden>
-    <b>📚</b>书架还是空的<br />点右下角 <strong>+</strong> 导入电子书（TXT / EPUB）<br />或者添加一本纸质书来记录进度
+    <b>📚</b>书架还是空的<br />点右下角 <strong>+</strong> 导入电子书（TXT / EPUB / PDF）<br />或者添加一本纸质书来记录进度
   </div>
   <button class="fab" id="fab-add" aria-label="添加书">+</button>
 </section>
@@ -324,7 +337,7 @@
 <!-- ================= 弹出面板 ================= -->
 <div class="sheet-wrap" id="sh-add"><div class="sheet"><div class="grip"></div>
   <h3>添加书</h3>
-  <button class="action" id="act-import"><b>📄</b><div>导入电子书<small>从“文件”里选择 TXT 或 EPUB</small></div></button>
+  <button class="action" id="act-import"><b>📄</b><div>导入电子书<small>从“文件”里选择 TXT、EPUB 或 PDF</small></div></button>
   <button class="action" id="act-paper"><b>📕</b><div>添加纸质书 / 其他书<small>手动记录页数和阅读时间</small></div></button>
 </div></div>
 
@@ -361,10 +374,15 @@
   <div id="toc-list"></div>
 </div></div>
 
-<div class="sheet-wrap" id="sh-set"><div class="sheet"><div class="grip"></div>
+<div class="sheet-wrap" id="sh-set" data-mode="text"><div class="sheet"><div class="grip"></div>
   <h3>阅读设置</h3>
-  <div class="opt-row"><span>字号</span><span style="width:auto;font-size:13px">A</span><input type="range" id="s-size" min="14" max="30" step="1" /><span style="width:auto;font-size:20px">A</span></div>
-  <div class="opt-row"><span>行距</span><input type="range" id="s-lh" min="1.4" max="2.4" step="0.05" /></div>
+  <div class="opt-row pdf-only"><span>缩放</span>
+    <div class="zooms" id="s-zoom">
+      <button data-v="1">适应宽度</button><button data-v="1.5">150%</button><button data-v="2">200%</button>
+    </div>
+  </div>
+  <div class="opt-row text-only"><span>字号</span><span style="width:auto;font-size:13px">A</span><input type="range" id="s-size" min="14" max="30" step="1" /><span style="width:auto;font-size:20px">A</span></div>
+  <div class="opt-row text-only"><span>行距</span><input type="range" id="s-lh" min="1.4" max="2.4" step="0.05" /></div>
   <div class="opt-row"><span>背景</span>
     <div class="themes" id="s-themes">
       <button data-v="light" style="background:#fbfaf7;color:#262626">白</button>
@@ -373,7 +391,7 @@
       <button data-v="dark" style="background:#111110;color:#a8a29a">夜</button>
     </div>
   </div>
-  <div class="opt-row"><span>字体</span>
+  <div class="opt-row text-only"><span>字体</span>
     <div class="fonts" id="s-fonts">
       <button data-v="serif" style="font-family:'Songti SC',serif">宋体</button>
       <button data-v="sans" style="font-family:-apple-system,'PingFang SC',sans-serif">黑体</button>
@@ -546,11 +564,12 @@ function dataURLtoBlob(u) {
   for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
   return new Blob([a], { type: h.match(/data:([^;]+)/)?.[1] || 'image/jpeg' });
 }
-async function saveContent(book, chapters) {
-  try { await LocalDB.put('contents', { id: book.id, chapters }); } catch {}
+async function saveContent(book, chapters, pdf) {
+  try { await LocalDB.put('contents', pdf ? { id: book.id, pdf } : { id: book.id, chapters }); } catch {}
   if (cloud && assetsNS) {
     try {
-      const r = await assetsNS.upload(new Blob([JSON.stringify({ chapters })], { type: 'application/json' }));
+      const blob = pdf ? new Blob([pdf], { type: 'application/pdf' }) : new Blob([JSON.stringify({ chapters })], { type: 'application/json' });
+      const r = await assetsNS.upload(blob);
       book.contentAsset = r.id;
     } catch (e) { console.warn(e); toast('这本书只保存在本机，没能同步到另一台设备', 4000); }
     if (book.cover && book.cover.startsWith('data:')) {
@@ -564,7 +583,7 @@ async function loadContent(book) {
   toast('第一次在这台设备打开，正在下载…', 0);
   const res = await fetch('/_blob/' + book.contentAsset);
   if (!res.ok) throw new Error('下载失败');
-  const c = await res.json();
+  const c = book.format === 'pdf' ? { pdf: await res.arrayBuffer() } : await res.json();
   c.id = book.id;
   try { await LocalDB.put('contents', c); } catch {}
   $('#toast').classList.remove('show');
@@ -858,6 +877,51 @@ async function parseEpub(buf) {
 }
 
 /* =========================================================
+   解析 PDF（用 pdf.js 按原样显示每一页）
+   ========================================================= */
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let pdfLibP = null;
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = src; el.onload = res; el.onerror = () => rej(new Error('PDF 组件加载失败，请检查网络'));
+    document.head.appendChild(el);
+  });
+}
+function pdfLib() {
+  return pdfLibP ||= (async () => {
+    await loadScript(PDFJS + 'pdf.min.js');
+    await loadScript(PDFJS + 'pdf.worker.min.js'); // 在页面里直接运行，不需要单独的 worker 文件
+    return window.pdfjsLib;
+  })().catch(e => { pdfLibP = null; throw e; });
+}
+async function openPdfDoc(buf) {
+  const lib = await pdfLib();
+  return lib.getDocument({ data: new Uint8Array(buf.slice(0)), isEvalSupported: false }).promise;
+}
+async function parsePdf(buf, filename) {
+  const doc = await openPdfDoc(buf);
+  let author = '';
+  try { author = ((await doc.getMetadata()).info?.Author || '').trim(); } catch {}
+  let cover = null, aspect = null;
+  try {
+    const page = await doc.getPage(1);
+    const v1 = page.getViewport({ scale: 1 });
+    aspect = `${v1.width} / ${v1.height}`;
+    const vp = page.getViewport({ scale: 300 / v1.width });
+    const c = document.createElement('canvas');
+    c.width = vp.width; c.height = vp.height;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    cover = c.toDataURL('image/jpeg', 0.8);
+  } catch {}
+  const pageCount = doc.numPages;
+  doc.destroy();
+  return { title: filename.replace(/\.[^.]+$/, '').trim(), author, cover, pageCount, aspect };
+}
+
+/* =========================================================
    导入
    ========================================================= */
 async function importFile(file) {
@@ -866,9 +930,20 @@ async function importFile(file) {
   try {
     const buf = await file.arrayBuffer();
     let parsed, format;
+    if (ext === 'pdf' || file.type === 'application/pdf') {
+      const p = await parsePdf(buf, file.name);
+      const book = newBook({ type: 'file', format: 'pdf', title: p.title, author: p.author, cover: p.cover, status: 'want' });
+      book.pageCount = p.pageCount;
+      book.pageAspect = p.aspect;
+      await saveContent(book, null, buf);
+      await saveBook(book);
+      toast(`已导入《${book.title}》，共 ${p.pageCount} 页`);
+      renderLibrary();
+      return;
+    }
     if (ext === 'epub') { parsed = await parseEpub(buf); format = 'epub'; }
     else if (ext === 'txt' || file.type.startsWith('text/')) { parsed = parseTxt(buf, file.name); format = 'txt'; }
-    else throw new Error('目前只支持 TXT 和 EPUB 格式');
+    else throw new Error('目前只支持 TXT、EPUB 和 PDF 格式');
 
     const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'want' });
     book.chapterCount = parsed.chapters.length;
@@ -1024,7 +1099,7 @@ async function renderDetail() {
       <div style="min-width:0">
         <h2>${esc(b.title)}</h2>
         <div class="muted">${esc(b.author || '作者未知')}</div>
-        <div class="muted" style="margin-top:6px;font-size:12px">${b.type === 'file' ? (b.format || '').toUpperCase() + ' 电子书' + (b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
+        <div class="muted" style="margin-top:6px;font-size:12px">${b.type === 'file' ? (b.format || '').toUpperCase() + ' 电子书' + (b.pageCount ? ` · ${b.pageCount} 页` : b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
         <div class="stars" id="d-stars" style="margin-top:10px">${[1, 2, 3, 4, 5].map(i => `<button data-r="${i}" class="${b.rating >= i ? 'on' : ''}">★</button>`).join('')}</div>
       </div>
     </div>
@@ -1280,25 +1355,118 @@ async function openReader(id) {
   try { content = await loadContent(book); } catch (e) { $('#toast').classList.remove('show'); }
   if (!content) { await ask('没能打开这本书的文件。\n如果这本书是在另一台设备上导入的，请检查网络后再试；也可以在这台设备上重新导入。', true); return; }
   R.book = book;
-  R.chapters = content.chapters;
-  R.offsets = [];
-  let acc = 0;
-  for (const c of R.chapters) { R.offsets.push(acc); acc += c.len; }
-  R.total = acc || 1;
+  R.isPdf = book.format === 'pdf';
+  if (R.isPdf) {
+    try { R.pdf = await openPdfDoc(content.pdf); }
+    catch (e) { R.book = null; R.isPdf = false; await ask('没能打开这个 PDF：' + (e.message || e), true); return; }
+  } else {
+    R.chapters = content.chapters;
+    R.offsets = [];
+    let acc = 0;
+    for (const c of R.chapters) { R.offsets.push(acc); acc += c.len; }
+    R.total = acc || 1;
+  }
   if (book.status === 'want') setStatus(book, 'reading');
   book.lastReadAt = Date.now();
   saveBook(book);
 
   $('#rd-title').textContent = book.title;
-  $('#rd-slider').max = R.chapters.length - 1;
+  $('#rd-slider').max = (R.isPdf ? R.pdf.numPages : R.chapters.length) - 1;
+  $('#reader').classList.toggle('pdf-mode', R.isPdf);
+  $('#sh-set').dataset.mode = R.isPdf ? 'pdf' : 'text';
   applyReaderSettings();
   $('#reader').hidden = false;
   $('#reader').classList.add('hide-bars');
   document.body.style.overflow = 'hidden';
-  renderChapter(book.pos?.ch || 0, book.pos?.ratio || 0);
+  if (R.isPdf) setupPdf(book.pos?.page || 1, book.pos?.frac || 0);
+  else renderChapter(book.pos?.ch || 0, book.pos?.ratio || 0);
   startTimer();
   requestWake();
 }
+
+/* ---------- PDF 阅读 ---------- */
+let pdfObs = null;
+function setupPdf(pageNo, frac) {
+  const n = R.pdf.numPages;
+  $('#rd-prev').hidden = true;
+  $('#rd-mini-top').textContent = R.book.title;
+  $('#rd-content').innerHTML = Array.from({ length: n }, (_, i) => `<div class="pdf-page" data-p="${i + 1}" style="aspect-ratio:${R.book.pageAspect || '1 / 1.414'}"></div>`).join('');
+  R.pageEls = $$('#rd-content .pdf-page');
+  updateNextBtn();
+  applyZoom();
+  requestAnimationFrame(() => { goPdfPage(pageNo, frac); observePdf(); });
+}
+function observePdf() {
+  pdfObs?.disconnect();
+  pdfObs = new IntersectionObserver(entries => {
+    for (const en of entries) {
+      if (en.isIntersecting) renderPdfPage(en.target);
+      else if (en.target.dataset.state) unrenderPdfPage(en.target);
+    }
+  }, { root: sc, rootMargin: '150% 0px' });
+  R.pageEls.forEach(el => pdfObs.observe(el));
+}
+async function renderPdfPage(el) {
+  if (el.dataset.state || !R.pdf) return;
+  el.dataset.state = 'loading';
+  try {
+    const page = await R.pdf.getPage(+el.dataset.p);
+    const v1 = page.getViewport({ scale: 1 });
+    const ar = `${v1.width} / ${v1.height}`;
+    if (el.style.aspectRatio.replace(/\s/g, '') !== ar.replace(/\s/g, '')) {
+      // 页面比例不同：调整高度时保持当前阅读位置
+      const before = el.offsetHeight, above = el.offsetTop < sc.scrollTop;
+      el.style.aspectRatio = ar;
+      if (above) sc.scrollTop += el.offsetHeight - before;
+    }
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const vp = page.getViewport({ scale: (el.clientWidth * dpr) / v1.width });
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    if (el.dataset.state !== 'loading') { c.width = c.height = 0; return; }
+    el.replaceChildren(c);
+    el.dataset.state = 'done';
+  } catch (e) { delete el.dataset.state; }
+}
+function unrenderPdfPage(el) {
+  const c = el.querySelector('canvas');
+  if (c) { c.width = c.height = 0; }
+  el.replaceChildren();
+  delete el.dataset.state;
+}
+function rerenderPdf() { R.pageEls.forEach(unrenderPdfPage); observePdf(); }
+function pdfPos() {
+  const els = R.pageEls, y = sc.scrollTop + 1;
+  let lo = 0, hi = els.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (els[mid].offsetTop <= y) lo = mid; else hi = mid - 1; }
+  const el = els[lo];
+  return { page: lo + 1, frac: clamp((sc.scrollTop - el.offsetTop) / Math.max(1, el.offsetHeight), 0, 1) };
+}
+function goPdfPage(p, frac = 0) {
+  const el = R.pageEls[clamp(p, 1, R.pageEls.length) - 1];
+  sc.scrollTop = el.offsetTop + frac * el.offsetHeight;
+  updateProgress();
+}
+function applyZoom() {
+  const z = settings.pdfZoom || 1;
+  $('#reader').style.setProperty('--pdf-zoom', z);
+  $('#reader').classList.toggle('zoomed', z > 1);
+  $$('#s-zoom button').forEach(b => b.classList.toggle('on', +b.dataset.v === z));
+}
+$('#s-zoom').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b || !R.isPdf) return;
+  const pos = pdfPos();
+  settings.pdfZoom = +b.dataset.v; saveSettings(); applyZoom();
+  requestAnimationFrame(() => { goPdfPage(pos.page, pos.frac); rerenderPdf(); });
+});
+function updateNextBtn() {
+  const last = R.isPdf || R.ch === R.chapters.length - 1;
+  $('#rd-next').textContent = last ? (R.book.status === 'done' ? '全书完' : '全书完 · 标记为读完 ✓') : '下一章 ›';
+}
+const curLabel = () => R.isPdf ? `第 ${pdfPos().page} 页` : R.chapters[R.ch].title;
 
 function renderChapter(i, ratio = 0) {
   R.ch = clamp(i, 0, R.chapters.length - 1);
@@ -1325,6 +1493,21 @@ function currentRatio() {
 }
 function updateProgress() {
   if (!R.book) return;
+  if (R.isPdf) {
+    const { page, frac } = pdfPos(), n = R.pageEls.length;
+    const p = currentRatio() >= 0.999 ? 1 : clamp((page - 1 + frac) / n, 0, 1);
+    const pct = (p * 100).toFixed(1) + '%';
+    $('#rd-pct').textContent = pct;
+    $('#rd-mini-pct').textContent = pct;
+    $('#rd-chno').textContent = `${page}/${n}`;
+    $('#rd-mini-ch').textContent = `第 ${page} / ${n} 页`;
+    $('#rd-slider').value = page - 1;
+    R.book.pos = { page, frac };
+    if (R.book.status !== 'done') R.book.progress = p;
+    clearTimeout(R.saveT);
+    R.saveT = setTimeout(() => saveBook(R.book), 3000);
+    return;
+  }
   const ratio = currentRatio();
   const p = clamp((R.offsets[R.ch] + ratio * R.chapters[R.ch].len) / R.total, 0, 1);
   const pct = (p * 100).toFixed(1) + '%';
@@ -1350,8 +1533,8 @@ sc.addEventListener('scroll', () => {
 // 翻页：滚动一屏；到了章节末尾就进入下一章
 function page(dir) {
   const max = sc.scrollHeight - sc.clientHeight;
-  if (dir > 0 && sc.scrollTop >= max - 4) { if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); return; }
-  if (dir < 0 && sc.scrollTop <= 4) { if (R.ch > 0) renderChapter(R.ch - 1, 1); return; }
+  if (!R.isPdf && dir > 0 && sc.scrollTop >= max - 4) { if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); return; }
+  if (!R.isPdf && dir < 0 && sc.scrollTop <= 4) { if (R.ch > 0) renderChapter(R.ch - 1, 1); return; }
   sc.scrollBy({ top: dir * (sc.clientHeight - parseFloat(settings.fontSize) * settings.lineHeight * 2), behavior: 'smooth' });
 }
 // 点屏幕：左边四分之一上一页，右边四分之一下一页，中间显示/隐藏工具栏
@@ -1370,8 +1553,8 @@ document.addEventListener('keydown', e => {
   const k = e.key;
   if (k === ' ' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); page(e.shiftKey && k === ' ' ? -1 : 1); }
   else if (k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); page(-1); }
-  else if (k === 'ArrowRight') { e.preventDefault(); if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); }
-  else if (k === 'ArrowLeft') { e.preventDefault(); if (R.ch > 0) renderChapter(R.ch - 1, 0); }
+  else if (k === 'ArrowRight') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfPos().page + 1); else if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfPos().page - 1); else if (R.ch > 0) renderChapter(R.ch - 1, 0); }
   else if (k === 'Escape') closeReader(false);
 });
 // 转屏 / 分屏改变宽度后，保持阅读位置
@@ -1379,13 +1562,16 @@ let lastW = window.innerWidth, resizeT;
 window.addEventListener('resize', () => {
   if (!R.book || $('#reader').hidden || window.innerWidth === lastW) return;
   lastW = window.innerWidth;
-  const r = R.book.pos?.ratio || 0;
+  const r = R.book.pos?.ratio || 0, pp = R.book.pos;
   clearTimeout(resizeT);
-  resizeT = setTimeout(() => { sc.scrollTop = r * (sc.scrollHeight - sc.clientHeight); updateProgress(); }, 150);
+  resizeT = setTimeout(() => {
+    if (R.isPdf) { goPdfPage(pp.page, pp.frac); rerenderPdf(); return; }
+    sc.scrollTop = r * (sc.scrollHeight - sc.clientHeight); updateProgress();
+  }, 150);
 });
 $('#rd-prev').addEventListener('click', () => renderChapter(R.ch - 1, 1));
 $('#rd-next').addEventListener('click', async () => {
-  if (R.ch < R.chapters.length - 1) { renderChapter(R.ch + 1, 0); return; }
+  if (!R.isPdf && R.ch < R.chapters.length - 1) { renderChapter(R.ch + 1, 0); return; }
   if (R.book.status !== 'done') {
     setStatus(R.book, 'done');
     R.book.progress = 1;
@@ -1394,8 +1580,8 @@ $('#rd-next').addEventListener('click', async () => {
     toast('🎉 恭喜读完《' + R.book.title + '》！', 3000);
   }
 });
-$('#rd-slider').addEventListener('input', e => { $('#rd-chno').textContent = `${+e.target.value + 1}/${R.chapters.length}`; });
-$('#rd-slider').addEventListener('change', e => renderChapter(+e.target.value, 0));
+$('#rd-slider').addEventListener('input', e => { $('#rd-chno').textContent = `${+e.target.value + 1}/${R.isPdf ? R.pageEls.length : R.chapters.length}`; });
+$('#rd-slider').addEventListener('change', e => R.isPdf ? goPdfPage(+e.target.value + 1) : renderChapter(+e.target.value, 0));
 
 async function closeReader(toDetail = false) {
   await flushTime();
@@ -1405,6 +1591,7 @@ async function closeReader(toDetail = false) {
   if (R.book) { R.book.lastReadAt = Date.now(); await saveBook(R.book); }
   const id = R.book?.id;
   R.book = null;
+  if (R.isPdf) { pdfObs?.disconnect(); R.pageEls?.forEach(unrenderPdfPage); R.pdf?.destroy(); R.pdf = null; R.isPdf = false; $('#rd-content').innerHTML = ''; }
   $('#reader').hidden = true;
   $('#rd-sel').hidden = true;
   $$('.sheet-wrap.open').forEach(w => w.classList.remove('open'));
@@ -1417,15 +1604,38 @@ $('#rd-close').addEventListener('click', () => closeReader(false));
 $('#rd-info').addEventListener('click', () => closeReader(true));
 
 /* ---------- 目录 ---------- */
-$('#rd-toc').addEventListener('click', () => {
+async function pdfToc() {
+  const out = [];
+  try {
+    const walk = async (items, depth) => {
+      for (const it of items || []) {
+        let dest = it.dest;
+        try {
+          if (typeof dest === 'string') dest = await R.pdf.getDestination(dest);
+          if (dest) out.push({ title: (depth ? '\u3000' : '') + it.title, page: (await R.pdf.getPageIndex(dest[0])) + 1 });
+        } catch {}
+        if (depth < 1) await walk(it.items, depth + 1);
+      }
+    };
+    await walk(await R.pdf.getOutline(), 0);
+  } catch {}
+  if (!out.length) for (let p = 1; p <= R.pdf.numPages; p += 10) out.push({ title: `第 ${p} 页`, page: p });
+  return out;
+}
+$('#rd-toc').addEventListener('click', async () => {
+  if (R.isPdf) {
+    const cur = pdfPos().page, toc = await pdfToc();
+    let on = 0; toc.forEach((t, i) => { if (t.page <= cur) on = i; });
+    $('#toc-list').innerHTML = toc.map((t, i) => `<button class="toc-item ${i === on ? 'on' : ''}" data-page="${t.page}">${esc(t.title)}<span class="muted" style="float:right">${t.page}</span></button>`).join('');
+  } else
   $('#toc-list').innerHTML = R.chapters.map((c, i) => `<button class="toc-item ${i === R.ch ? 'on' : ''}" data-i="${i}">${esc(c.title)}</button>`).join('');
   openSheet('sh-toc');
   setTimeout(() => $('#toc-list .on')?.scrollIntoView({ block: 'center' }), 280);
 });
 $('#toc-list').addEventListener('click', e => {
-  const b = e.target.closest('[data-i]'); if (!b) return;
+  const b = e.target.closest('[data-i],[data-page]'); if (!b) return;
   closeSheet('sh-toc');
-  renderChapter(+b.dataset.i, 0);
+  if (b.dataset.page) goPdfPage(+b.dataset.page); else renderChapter(+b.dataset.i, 0);
   $('#reader').classList.add('hide-bars');
 });
 
@@ -1451,9 +1661,9 @@ $('#rd-sel').addEventListener('pointerdown', e => {
   const quote = R.sel;
   getSelection().removeAllRanges();
   $('#rd-sel').hidden = true;
-  openNoteEditor({ bookId: R.book.id, quote, chapter: R.ch, chapterTitle: R.chapters[R.ch].title });
+  openNoteEditor({ bookId: R.book.id, quote, chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() });
 });
-$('#rd-note').addEventListener('click', () => openNoteEditor({ bookId: R.book.id, chapter: R.ch, chapterTitle: R.chapters[R.ch].title }));
+$('#rd-note').addEventListener('click', () => openNoteEditor({ bookId: R.book.id, chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() }));
 async function showBookNotes() {
   const notes = (await DB.all('notes')).filter(n => n.bookId === R.book.id).sort((a, b) => (a.chapter ?? 0) - (b.chapter ?? 0) || a.createdAt - b.createdAt);
   $('#booknotes-list').innerHTML = notes.length ? `<div class="note-group">${notes.map(noteHTML).join('')}</div>` : '<div class="empty" style="padding:30px">这本书还没有笔记<br /><small>长按选中文字即可保存摘抄</small></div>';
