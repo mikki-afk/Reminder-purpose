@@ -1,5 +1,5 @@
 // 阅读 App 的离线缓存：先用缓存秒开，后台再更新
-const CACHE = 'reading-app-v1';
+const CACHE = 'reading-app-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
