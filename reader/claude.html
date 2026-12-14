@@ -232,6 +232,7 @@
   #reader.pdf-mode.zoomed #rd-content { max-width: none; width: calc(var(--pdf-zoom) * 100%); }
   .pdf-page { position: relative; width: 100%; margin: 0 auto 10px; background: rgba(128,128,128,.12); border-radius: 2px; box-shadow: 0 1px 6px rgba(0,0,0,.12); overflow: hidden; }
   .pdf-page::before { content: attr(data-p); position: absolute; inset: 0; display: grid; place-items: center; color: var(--r-sub); font-size: 14px; }
+  .pdf-page[data-state="done"]::before { content: none; }
   .pdf-page canvas { position: relative; display: block; width: 100%; height: 100%; }
   #reader[data-theme="sepia"] .pdf-page canvas, #reader[data-theme="green"] .pdf-page canvas { mix-blend-mode: multiply; }
   #reader[data-theme="dark"] .pdf-page canvas { filter: invert(.88) hue-rotate(180deg); }
@@ -391,6 +392,11 @@
   <div class="opt-row pdf-only"><span>缩放</span>
     <div class="zooms" id="s-zoom">
       <button data-v="1">适应宽度</button><button data-v="1.5">150%</button><button data-v="2">200%</button>
+    </div>
+  </div>
+  <div class="opt-row pdf-only"><span>增强</span>
+    <div class="zooms" id="s-enh">
+      <button data-v="1">文字增强 开</button><button data-v="0">关（原图）</button>
     </div>
   </div>
   <div class="opt-row text-only"><span>字号</span><span style="width:auto;font-size:13px">A</span><input type="range" id="s-size" min="14" max="30" step="1" /><span style="width:auto;font-size:20px">A</span></div>
@@ -1399,6 +1405,7 @@ async function openReader(id) {
 /* ---------- PDF 阅读 ---------- */
 let pdfObs = null;
 function setupPdf(pageNo, frac) {
+  scannedCache.clear();
   const n = R.pdf.numPages;
   $('#rd-prev').hidden = true;
   $('#rd-mini-top').textContent = R.book.title;
@@ -1431,18 +1438,73 @@ async function renderPdfPage(el) {
       el.style.aspectRatio = ar;
       if (above) sc.scrollTop += el.offsetHeight - before;
     }
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const vp = page.getViewport({ scale: (el.clientWidth * dpr) / v1.width });
+    // 按屏幕真实像素密度渲染（iPhone 是 3 倍），但限制画布总像素，避免 iOS 内存不够
+    let scale = (el.clientWidth * Math.min(3, window.devicePixelRatio || 1)) / v1.width;
+    const maxPx = 12e6;
+    if (v1.width * v1.height * scale * scale > maxPx) scale = Math.sqrt(maxPx / (v1.width * v1.height));
+    const vp = page.getViewport({ scale });
     const c = document.createElement('canvas');
     c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.imageSmoothingQuality = 'high';
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    if (settings.pdfEnhance !== false && await isScannedPage(page)) enhanceCanvas(c, Math.max(1, Math.round(scale / 1.2)));
     if (el.dataset.state !== 'loading') { c.width = c.height = 0; return; }
     el.replaceChildren(c);
     el.dataset.state = 'done';
   } catch (e) { delete el.dataset.state; }
 }
+/* ---------- 扫描版 PDF 的文字增强：锐化笔画、让纸色更干净 ---------- */
+const scannedCache = new Map();
+async function isScannedPage(page) {
+  const k = page.pageNumber;
+  if (!scannedCache.has(k)) {
+    try { scannedCache.set(k, (await page.getTextContent()).items.every(it => !it.str || !it.str.trim())); }
+    catch { scannedCache.set(k, false); }
+  }
+  return scannedCache.get(k);
+}
+function boxBlur(src, w, h, r) {
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h), d = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    let sum = src[o] * (r + 1);
+    for (let x = 1; x <= r; x++) sum += src[o + Math.min(x, w - 1)];
+    for (let x = 0; x < w; x++) {
+      tmp[o + x] = sum / d;
+      sum += src[o + Math.min(x + r + 1, w - 1)] - src[o + Math.max(x - r, 0)];
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = tmp[x] * (r + 1);
+    for (let y = 1; y <= r; y++) sum += tmp[Math.min(y, h - 1) * w + x];
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = sum / d;
+      sum += tmp[Math.min(y + r + 1, h - 1) * w + x] - tmp[Math.max(y - r, 0) * w + x];
+    }
+  }
+  return out;
+}
+function enhanceCanvas(c, r) {
+  const w = c.width, h = c.height, ctx = c.getContext('2d', { willReadFrequently: true });
+  const img = ctx.getImageData(0, 0, w, h), px = img.data, n = w * h;
+  const L = new Float32Array(n), hist = new Uint32Array(256);
+  for (let i = 0, k = 0; i < n; i++, k += 4) { const v = 0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]; L[i] = v; hist[v | 0]++; }
+  const pct = q => { let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * q) return v; } return 255; };
+  const lo = Math.min(pct(0.01), 70), hi = Math.max(pct(0.9), 160);
+  const k2 = 255 / Math.max(1, hi - lo);
+  const B = boxBlur(L, w, h, r);
+  const amt = 1.1;
+  for (let i = 0, k = 0; i < n; i++, k += 4) {
+    const delta = amt * (L[i] - B[i]);
+    px[k] = (px[k] + delta - lo) * k2;
+    px[k + 1] = (px[k + 1] + delta - lo) * k2;
+    px[k + 2] = (px[k + 2] + delta - lo) * k2;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
 function unrenderPdfPage(el) {
   const c = el.querySelector('canvas');
   if (c) { c.width = c.height = 0; }
@@ -1467,7 +1529,12 @@ function applyZoom() {
   $('#reader').style.setProperty('--pdf-zoom', z);
   $('#reader').classList.toggle('zoomed', z > 1);
   $$('#s-zoom button').forEach(b => b.classList.toggle('on', +b.dataset.v === z));
+  $$('#s-enh button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === (settings.pdfEnhance !== false)));
 }
+$('#s-enh').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b || !R.isPdf) return;
+  settings.pdfEnhance = b.dataset.v === '1'; saveSettings(); applyZoom(); rerenderPdf();
+});
 $('#s-zoom').addEventListener('click', e => {
   const b = e.target.closest('[data-v]'); if (!b || !R.isPdf) return;
   const pos = pdfPos();
