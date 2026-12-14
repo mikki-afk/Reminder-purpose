@@ -76,6 +76,9 @@
   .continue .go { flex: none; background: var(--accent); color: #fff; border-radius: 999px; padding: 9px 16px; font-weight: 700; font-size: 14px; }
   .chips { display: flex; gap: 8px; margin: 18px 0 14px; overflow-x: auto; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
+  .sort-chip { margin-left: auto; color: var(--text) !important; }
+  .sort-opt.on { color: var(--accent); font-weight: 700; }
+  .sort-opt.on::after { content: "✓"; margin-left: auto; }
   .chip { padding: 7px 14px; border-radius: 999px; background: var(--card); font-size: 14px; color: var(--sub); white-space: nowrap; box-shadow: var(--shadow); }
   .chip.on { background: var(--text); color: var(--bg); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 20px 14px; }
@@ -262,7 +265,7 @@
   .fonts button.on { border-color: var(--accent); }
 
   /* ---------- 互动：手势 / 长按 / Claude / 听书 ---------- */
-  body:not(.has-ai) .ai-only, body:not(.has-listen) .listen-only { display: none !important; }
+  body:not(.has-listen) .listen-only { display: none !important; }
   .book { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: transform .15s ease; }
   .book img { pointer-events: none; -webkit-user-drag: none; }
   .book.pressing { transform: scale(.94); }
@@ -487,6 +490,12 @@
   <p id="ask-msg" style="line-height:1.7;margin:6px 0 18px;white-space:pre-wrap"></p>
   <button class="btn" id="ask-ok">确定</button>
   <button class="btn ghost" id="ask-cancel">取消</button>
+</div></div>
+
+<div class="sheet-wrap" id="sh-sort"><div class="sheet"><div class="grip"></div>
+  <h3>书架排序</h3>
+  <div id="sort-list"></div>
+  <div class="seg" id="sort-dir"><button data-r="0">正常顺序</button><button data-r="1">反过来</button></div>
 </div></div>
 
 <div class="sheet-wrap" id="sh-bookmenu"><div class="sheet"><div class="grip"></div>
@@ -1088,19 +1097,32 @@ function imageDoc(images) {
   };
 }
 
-async function importZip(file, buf) {
+// 文件指纹：同一个文件内容 → 同一个指纹，用来避免重复导入
+async function fileHash(buf) {
+  try { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf)); return [...h.slice(0, 16)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  catch { return null; }
+}
+// 旧书没有指纹时，用「格式 + 书名 + 页数/章数」判断
+function findDup(hash, format, title, count) {
+  return S.books.find(b => b.type === 'file' && (
+    (hash && b.fileHash === hash) ||
+    ((!hash || !b.fileHash) && format && b.format === format && b.title === title && (b.pageCount || b.chapterCount || 0) === count)));
+}
+async function importZip(file, buf, hash) {
   const z = await unzip(buf);
   const names = z.names.filter(n => !n.endsWith('/') && !n.includes('__MACOSX/') && !baseName(n).startsWith('.'));
   const books = names.filter(n => BOOK_EXT.includes(extOf(n)));
   const imgs = names.filter(n => IMG_EXT[extOf(n)]).sort((a, b) => a.localeCompare(b, 'zh', { numeric: true }));
   if (books.length) {
     // 压缩包里的书：逐本导入
-    let ok = 0;
+    let ok = 0, dup = 0;
     for (const n of books) {
       const bytes = await z.read(n);
-      if (bytes && await importFile(new File([bytes], baseName(n)), true)) ok++;
+      const r = bytes && await importFile(new File([bytes], baseName(n)), true);
+      if (r === 'dup') dup++; else if (r) ok++;
     }
-    toast(ok === books.length ? `已从压缩包导入 ${ok} 本书` : `导入了 ${ok} 本，${books.length - ok} 本失败`, 3500);
+    const bad = books.length - ok - dup;
+    toast(!ok && dup && !bad ? `压缩包里的 ${dup} 本书都已经在书架上了` : `已从压缩包导入 ${ok} 本书` + (dup ? `，跳过 ${dup} 本已有的` : '') + (bad ? `，${bad} 本失败` : ''), 3500);
     renderLibrary();
     return;
   }
@@ -1113,8 +1135,10 @@ async function importZip(file, buf) {
       if (bytes) images.push({ type: IMG_EXT[extOf(imgs[i])], data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
     }
     const first = await decodeImage(images[0].data, images[0].type);
-    const book = newBook({ type: 'file', format: 'images', title: file.name.replace(/\.[^.]+$/, '').trim(), status: 'want' });
+    const book = newBook({ type: 'file', format: 'images', title: file.name.replace(/\.[^.]+$/, '').trim(), status: 'want', fileHash: hash });
     book.pageCount = images.length;
+    const old = findDup(hash, 'images', book.title, images.length);
+    if (old) { toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
     book.pageAspect = `${first.naturalWidth} / ${first.naturalHeight}`;
     book.cover = await makeThumb(new Uint8Array(images[0].data), images[0].type);
     await saveContent(book, null, null, images);
@@ -1134,12 +1158,17 @@ async function importFile(file, inZip = false) {
   toast('正在导入《' + file.name.replace(/\.[^.]+$/, '') + '》…', 0);
   try {
     const buf = await file.arrayBuffer();
-    if (!inZip && (ext === 'zip' || ext === 'cbz' || file.type === 'application/zip')) { await importZip(file, buf); return true; }
+    const hash = await fileHash(buf);
+    const same = hash && S.books.find(b => b.fileHash === hash);
+    if (same) { if (!inZip) toast(`《${same.title}》已经在书架上了`, 3000); return 'dup'; }
+    if (!inZip && (ext === 'zip' || ext === 'cbz' || file.type === 'application/zip')) return (await importZip(file, buf, hash)) || true;
     let parsed, format;
     if (ext === 'pdf' || file.type === 'application/pdf') {
       const p = await parsePdf(buf, file.name);
-      const book = newBook({ type: 'file', format: 'pdf', title: p.title, author: p.author, cover: p.cover, status: 'want' });
+      const book = newBook({ type: 'file', format: 'pdf', title: p.title, author: p.author, cover: p.cover, status: 'want', fileHash: hash });
       book.pageCount = p.pageCount;
+      const old = findDup(hash, 'pdf', p.title, p.pageCount);
+      if (old) { if (!inZip) toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
       book.pageAspect = p.aspect;
       await saveContent(book, null, buf);
       await saveBook(book);
@@ -1150,7 +1179,9 @@ async function importFile(file, inZip = false) {
     else if (ext === 'txt' || file.type.startsWith('text/')) { parsed = parseTxt(buf, file.name); format = 'txt'; }
     else throw new Error('目前只支持 TXT、EPUB、PDF 和 ZIP 格式');
 
-    const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'want' });
+    const old = findDup(hash, format, parsed.title, parsed.chapters.length);
+    if (old) { if (!inZip) toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
+    const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'want', fileHash: hash });
     book.chapterCount = parsed.chapters.length;
     await saveContent(book, parsed.chapters);
     await saveBook(book);
@@ -1223,10 +1254,10 @@ async function renderLibrary() {
     .map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-f="${k}">${l} ${counts[k]}</button>`).join('');
   $('#chips').hidden = !S.books.length;
 
-  const order = { reading: 0, want: 1, done: 2 };
-  const list = S.books
-    .filter(b => S.filter === 'all' || b.status === S.filter)
-    .sort((a, b) => order[a.status] - order[b.status] || (b.lastReadAt || b.addedAt) - (a.lastReadAt || a.addedAt));
+  const key = SORTS[settings.libSort] ? settings.libSort : 'default';
+  const list = S.books.filter(b => S.filter === 'all' || b.status === S.filter).sort(SORTS[key].cmp);
+  if (settings.libSortRev) list.reverse();
+  $('#chips').insertAdjacentHTML('beforeend', `<button class="chip sort-chip" id="sort-btn">⇅ ${SORTS[key].short}${settings.libSortRev ? ' ↺' : ''}</button>`);
   $('#grid').innerHTML = list.map(b => `
     <button class="book" data-id="${b.id}">
       ${coverHTML(b)}
@@ -1235,7 +1266,40 @@ async function renderLibrary() {
     </button>`).join('');
   $('#lib-empty').hidden = S.books.length > 0;
 }
-$('#chips').addEventListener('click', e => { const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; renderLibrary(); } });
+$('#chips').addEventListener('click', e => {
+  if (e.target.closest('#sort-btn')) { openSort(); return; }
+  const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; renderLibrary(); }
+});
+/* ---------- 书架排序 ---------- */
+const zhCmp = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' }).compare;
+const recentOf = b => b.lastReadAt || b.addedAt || 0;
+const STATUS_ORDER = { reading: 0, want: 1, done: 2 };
+const SORTS = {
+  default: { name: '默认（在读的排前面）', short: '默认', cmp: (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || recentOf(b) - recentOf(a) },
+  read: { name: '最近读过', short: '最近读过', cmp: (a, b) => recentOf(b) - recentOf(a) },
+  added: { name: '最近添加', short: '最近添加', cmp: (a, b) => (b.addedAt || 0) - (a.addedAt || 0) },
+  title: { name: '书名（拼音 A→Z）', short: '书名', cmp: (a, b) => zhCmp(a.title || '', b.title || '') },
+  author: { name: '作者（拼音 A→Z）', short: '作者', cmp: (a, b) => (!a.author - !b.author) || zhCmp(a.author || '', b.author || '') || zhCmp(a.title || '', b.title || '') },
+  progress: { name: '阅读进度（多→少）', short: '进度', cmp: (a, b) => progressOf(b) - progressOf(a) || recentOf(b) - recentOf(a) },
+  rating: { name: '我的评分（高→低）', short: '评分', cmp: (a, b) => (b.rating || 0) - (a.rating || 0) || recentOf(b) - recentOf(a) },
+};
+function openSort() {
+  const cur = SORTS[settings.libSort] ? settings.libSort : 'default';
+  $('#sort-list').innerHTML = Object.entries(SORTS).map(([k, v]) => `<button class="action sort-opt ${k === cur ? 'on' : ''}" data-k="${k}">${v.name}</button>`).join('');
+  $$('#sort-dir button').forEach(b => b.classList.toggle('on', (b.dataset.r === '1') === !!settings.libSortRev));
+  openSheet('sh-sort');
+}
+$('#sort-list').addEventListener('click', e => {
+  const o = e.target.closest('[data-k]'); if (!o) return;
+  settings.libSort = o.dataset.k; saveSettings();
+  closeSheet('sh-sort'); renderLibrary();
+});
+$('#sort-dir').addEventListener('click', e => {
+  const o = e.target.closest('[data-r]'); if (!o) return;
+  settings.libSortRev = o.dataset.r === '1'; saveSettings();
+  $$('#sort-dir button').forEach(b => b.classList.toggle('on', b === o));
+  renderLibrary();
+});
 $('#grid').addEventListener('click', e => {
   if (longPress?.fired) { longPress = null; return; }
   const b = e.target.closest('[data-id]'); if (b) openDetail(b.dataset.id);
@@ -2194,6 +2258,7 @@ $('#rd-selbar').addEventListener('click', e => {
   getSelection().removeAllRanges();
   $('#rd-selbar').hidden = true;
   const a = btn.dataset.a;
+  if (!sampleNS && ['ask', 'explain', 'translate'].includes(a)) { copyForDuet(R.book.id, quote, a); return; }
   if (a === 'note') openNoteEditor({ bookId: R.book.id, quote, chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() });
   else if (a === 'listen') speakText(quote, '朗读选中文字');
   else if (a === 'ask') { aiOpen(R.book.id); setAiQuote(quote); setTimeout(() => $('#ai-text').focus(), 300); }
@@ -2368,8 +2433,46 @@ function mdLite(t) {
 }
 const aiChat = () => (AI.chats[AI.bookId] ||= []);
 
+// 打开它的地方不能直接调用 Claude 时（比如 Claude Duet）：把问题和原文复制下来，回到聊天里粘贴
+function visibleText(max = 1500) {
+  if (!R.book || $('#reader').hidden || R.isPdf) return '';
+  const top = sc.scrollTop, bottom = top + sc.clientHeight;
+  let out = '';
+  for (const el of $('#rd-content').children) {
+    if (el.offsetTop + el.offsetHeight < top || el.offsetTop > bottom) continue;
+    const t = el.textContent.replace(/\s+/g, ' ').trim();
+    if (t) out += t + '\n';
+    if (out.length > max) break;
+  }
+  return out.slice(0, max).trim();
+}
+function copyForDuet(bookId, quote, kind) {
+  const b = S.books.find(x => x.id === bookId);
+  const inReader = R.book && R.book.id === bookId && !$('#reader').hidden;
+  const zh = quote && (quote.match(/[一-鿿]/g) || []).length > quote.length * 0.3;
+  const ask = {
+    explain: '请解释这段文字的意思，有难词、典故或言外之意也一起讲讲。',
+    translate: zh ? '请把这段翻译成英文。' : '请把这段翻译成中文。',
+  }[kind] || '我想问：';
+  const lines = [`我在读《${b?.title || ''}》${b?.author ? '，作者 ' + b.author : ''}${inReader ? '，读到' + curLabel() : ''}。`];
+  if (quote) lines.push(`选中的原文：「${quote}」`);
+  else if (inReader) { const v = visibleText(); if (v) lines.push(`我正在看的这一段：\n${v}`); }
+  lines.push(ask);
+  const txt = lines.join('\n\n');
+  const done = () => toast(ask === '我想问：' ? '已复制，回到 Claude Duet 粘贴，再写上你的问题' : '已复制，回到 Claude Duet 粘贴发给 Claude', 3500);
+  const fallback = () => {
+    const t = document.createElement('textarea');
+    t.value = txt; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.append(t); t.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch {}
+    t.remove();
+    ok ? done() : toast('复制失败', 2500);
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(done, fallback); else fallback();
+}
+
 function aiOpen(bookId) {
-  if (!sampleNS) { toast('这里暂时用不了 Claude'); return; }
+  if (!sampleNS) { copyForDuet(bookId, '', 'ask'); return; }
   if (AI.bookId !== bookId) { AI.ctl?.abort(); AI.quote = ''; }
   AI.bookId = bookId;
   const b = S.books.find(x => x.id === bookId);
