@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>阅读</title>
-<meta name="claude:search" content="A personal reading app for iPhone and iPad: import TXT, EPUB, PDF or ZIP (books or comic images) files, read them with adjustable font, line spacing and paper, green or night backgrounds, and pick up where you left off. It also logs paper books, saves highlighted passages and thoughts as notes, and charts daily reading time, streaks and books finished. Warm paper-toned bookshelf with generated book covers; similar to an ebook reader plus a reading tracker.">
+<meta name="claude:search" content="A personal reading app for iPhone and iPad: import TXT, EPUB, PDF or ZIP (books or comic images) files, read them with swipe page turns and read-aloud, ask Claude to explain, translate or summarize passages and chat about the book, read them with adjustable font, line spacing and paper, green or night backgrounds, and pick up where you left off. It also logs paper books, saves highlighted passages and thoughts as notes, and charts daily reading time, streaks and books finished. Warm paper-toned bookshelf with generated book covers; similar to an ebook reader plus a reading tracker.">
 <style>
   :root {
     color-scheme: light dark;
@@ -260,6 +260,49 @@
   .fonts { display: flex; gap: 10px; flex: 1; }
   .fonts button { flex: 1; padding: 9px 0; border-radius: 10px; background: var(--bg); border: 2px solid transparent; }
   .fonts button.on { border-color: var(--accent); }
+
+  /* ---------- 互动：手势 / 长按 / Claude / 听书 ---------- */
+  body:not(.has-ai) .ai-only, body:not(.has-listen) .listen-only { display: none !important; }
+  .book { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: transform .15s ease; }
+  .book img { pointer-events: none; -webkit-user-drag: none; }
+  .book.pressing { transform: scale(.94); }
+  .bm-head { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
+  .bm-head .cover { width: 54px; flex: none; }
+  .bm-head h3 { margin: 0 0 4px; }
+  #rd-selbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 40px); z-index: 5; display: flex; background: var(--accent); color: #fff; border-radius: 999px; box-shadow: 0 6px 18px rgba(0,0,0,.25); overflow: hidden; max-width: 94vw; }
+  #rd-selbar button { color: #fff; padding: 11px 14px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+  #rd-selbar button + button { border-left: 1px solid rgba(255,255,255,.28); }
+  #rd-listen.on { color: var(--accent); }
+  #rd-content .tts-on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); }
+  #listen-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 30px); z-index: 70; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 14px; border-radius: 999px; background: rgba(30,25,20,.92); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.3); max-width: 92vw; font-size: 13px; }
+  #reader:not([hidden]):not(.hide-bars) ~ #listen-bar { bottom: calc(var(--bottom) + 128px); }
+  #listen-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; margin-right: 4px; }
+  #listen-bar button { color: #fff; min-width: 38px; height: 34px; border-radius: 999px; font-size: 15px; padding: 0 8px; }
+  #listen-bar button:active { background: rgba(255,255,255,.15); }
+  #sh-ai .sheet { display: flex; flex-direction: column; height: 86dvh; overflow: hidden; padding-bottom: calc(var(--bottom) + 10px); }
+  .ai-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .ai-head h3 { flex: 1; margin: 0; font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .ai-toggle { font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--sub); white-space: nowrap; }
+  .ai-toggle.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .ai-msgs { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 10px; -webkit-overflow-scrolling: touch; }
+  .ai-msg { max-width: 88%; padding: 10px 13px; border-radius: 16px; line-height: 1.7; font-size: 15px; word-break: break-word; }
+  .ai-msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 5px; white-space: pre-wrap; }
+  .ai-msg.user .q { opacity: .9; font-size: 13px; border-left: 2px solid rgba(255,255,255,.6); padding-left: 8px; margin-bottom: 6px; max-height: 6.5em; overflow: hidden; }
+  .ai-msg.bot { align-self: flex-start; background: var(--bg); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+  .ai-msg.bot.wait { color: var(--sub); }
+  .ai-msg .ai-note { color: var(--sub); font-size: 12px; margin-top: 6px; }
+  .ai-acts { display: flex; gap: 16px; margin-top: 8px; font-size: 13px; color: var(--sub); }
+  .ai-acts button { color: var(--accent); font-size: 13px; }
+  .ai-hello { color: var(--sub); font-size: 14px; line-height: 1.7; text-align: center; padding: 18px 10px; }
+  .ai-chips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 8px; scrollbar-width: none; flex: none; }
+  .ai-chips::-webkit-scrollbar { display: none; }
+  .ai-chips button { flex: none; padding: 7px 12px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; }
+  .ai-quote { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--sub); border-left: 3px solid var(--accent); padding: 2px 0 2px 8px; margin-bottom: 8px; flex: none; }
+  .ai-quote span { flex: 1; max-height: 3.2em; overflow: hidden; }
+  .ai-input { display: flex; gap: 8px; align-items: flex-end; flex: none; }
+  .ai-input textarea { flex: 1; resize: none; max-height: 120px; min-height: 42px; padding: 10px 14px; border-radius: 21px; border: 1px solid var(--line); background: var(--bg); font-size: 16px; line-height: 1.4; font-family: inherit; color: inherit; }
+  .ai-send { width: 42px; height: 42px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 18px; flex: none; }
+  @media (min-width: 700px) { #sh-ai .sheet { max-width: 620px; height: 80dvh; } }
 </style>
 </head>
 <body>
@@ -327,6 +370,7 @@
   <header class="rd-bar" id="rd-top">
     <button class="icon-btn" id="rd-close" aria-label="返回">‹</button>
     <div class="title" id="rd-title"></div>
+    <button class="icon-btn listen-only" id="rd-listen" aria-label="听书"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg></button>
     <button class="icon-btn" id="rd-bm" aria-label="书签"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
     <button class="icon-btn" id="rd-info" aria-label="书籍详情" style="font-size:18px">ⓘ</button>
   </header>
@@ -339,11 +383,18 @@
     <div class="tools">
       <button id="rd-toc"><b>☰</b>目录</button>
       <button id="rd-set"><b>Aa</b>字体</button>
+      <button id="rd-ai" class="ai-only"><b>✦</b>问 Claude</button>
       <button id="rd-note"><b>✎</b>写想法</button>
       <button id="rd-mynotes"><b>❝</b>本书笔记</button>
     </div>
   </footer>
-  <button id="rd-sel" hidden>✎ 保存摘抄</button>
+  <div id="rd-selbar" hidden>
+    <button data-a="note">✎ 摘抄</button>
+    <button data-a="explain" class="ai-only">解释</button>
+    <button data-a="translate" class="ai-only">翻译</button>
+    <button data-a="ask" class="ai-only">问 Claude</button>
+    <button data-a="listen" class="listen-only">朗读</button>
+  </div>
 </div>
 
 <!-- ================= 弹出面板 ================= -->
@@ -404,6 +455,11 @@
       <button data-v="1">自动裁掉</button><button data-v="0">保留原样</button>
     </div>
   </div>
+  <div class="opt-row"><span>翻页</span>
+    <div class="zooms" id="s-turn">
+      <button data-v="slide">平移动画</button><button data-v="scroll">滚动</button><button data-v="none">无动画</button>
+    </div>
+  </div>
   <div class="opt-row text-only"><span>字号</span><span style="width:auto;font-size:13px">A</span><input type="range" id="s-size" min="14" max="30" step="1" /><span style="width:auto;font-size:20px">A</span></div>
   <div class="opt-row text-only"><span>行距</span><input type="range" id="s-lh" min="1.4" max="2.4" step="0.05" /></div>
   <div class="opt-row"><span>背景</span>
@@ -432,6 +488,38 @@
   <button class="btn" id="ask-ok">确定</button>
   <button class="btn ghost" id="ask-cancel">取消</button>
 </div></div>
+
+<div class="sheet-wrap" id="sh-bookmenu"><div class="sheet"><div class="grip"></div>
+  <div class="bm-head" id="bmn-head"></div>
+  <div class="seg" id="bmn-status"></div>
+  <button class="action" id="bmn-open"><b>📖</b><div>打开阅读</div></button>
+  <button class="action" id="bmn-detail"><b>ⓘ</b><div>查看详情</div></button>
+  <button class="action ai-only" id="bmn-ai"><b>✦</b><div>问 Claude 关于这本书<small>聊内容、回顾笔记、找类似的书</small></div></button>
+  <button class="action" id="bmn-del" style="color:#b3402e"><b>🗑</b><div>删除这本书</div></button>
+</div></div>
+
+<div class="sheet-wrap" id="sh-ai"><div class="sheet">
+  <div class="ai-head">
+    <h3 id="ai-title">问 Claude</h3>
+    <button class="ai-toggle" id="ai-deep" title="想得更深入，但会慢一些">深入思考</button>
+    <button class="ai-toggle listen-only" id="ai-voice" title="回答完自动读出来">🔊 自动朗读</button>
+    <button class="icon-btn" id="ai-close" aria-label="关闭" style="font-size:20px">✕</button>
+  </div>
+  <div class="ai-msgs" id="ai-msgs"></div>
+  <div class="ai-chips" id="ai-chips"></div>
+  <div class="ai-quote" id="ai-quote" hidden><span></span><button id="ai-quote-x" aria-label="去掉引用">✕</button></div>
+  <div class="ai-input">
+    <textarea id="ai-text" rows="1" placeholder="问点什么…（可点键盘上的 🎤 说话）"></textarea>
+    <button class="ai-send" id="ai-send" aria-label="发送">↑</button>
+  </div>
+</div></div>
+
+<div id="listen-bar" hidden>
+  <span id="lb-label">朗读中</span>
+  <button id="lb-pause" aria-label="暂停">❚❚</button>
+  <button id="lb-rate" aria-label="语速">1.0×</button>
+  <button id="lb-stop" aria-label="停止">✕</button>
+</div>
 
 <input type="file" id="file-book" multiple hidden />
 <div id="toast"></div>
@@ -633,7 +721,7 @@ const S = { books: [], notes: [], tab: 'library', filter: 'all', detailId: null,
 const SETTINGS_KEY = 'reading-app-settings';
 let savedSettings = {};
 try { savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch {}
-const settings = Object.assign({ fontSize: 19, lineHeight: 1.85, theme: 'sepia', font: 'serif', goal: 30 }, savedSettings);
+const settings = Object.assign({ fontSize: 19, lineHeight: 1.85, theme: 'sepia', font: 'serif', goal: 30, turnAnim: 'slide', ttsRate: 1 }, savedSettings);
 const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} };
 
 function newBook(fields) {
@@ -1148,7 +1236,26 @@ async function renderLibrary() {
   $('#lib-empty').hidden = S.books.length > 0;
 }
 $('#chips').addEventListener('click', e => { const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; renderLibrary(); } });
-$('#grid').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openDetail(b.dataset.id); });
+$('#grid').addEventListener('click', e => {
+  if (longPress?.fired) { longPress = null; return; }
+  const b = e.target.closest('[data-id]'); if (b) openDetail(b.dataset.id);
+});
+// 长按封面：弹出快捷菜单
+let longPress = null;
+function endPress() { if (longPress) { clearTimeout(longPress.t); longPress.el.classList.remove('pressing'); if (!longPress.fired) longPress = null; } }
+$('#grid').addEventListener('pointerdown', e => {
+  const b = e.target.closest('.book'); if (!b || e.button > 0) return;
+  longPress = { el: b, x: e.clientX, y: e.clientY, fired: false };
+  b.classList.add('pressing');
+  longPress.t = setTimeout(() => { longPress.fired = true; b.classList.remove('pressing'); openBookMenu(b.dataset.id); }, 480);
+});
+$('#grid').addEventListener('pointermove', e => { if (longPress && !longPress.fired && Math.hypot(e.clientX - longPress.x, e.clientY - longPress.y) > 10) endPress(); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('#grid').addEventListener(ev, endPress));
+$('#grid').addEventListener('contextmenu', e => {
+  const b = e.target.closest('.book'); if (!b) return;
+  e.preventDefault();
+  if (!$('#sh-bookmenu').classList.contains('open')) openBookMenu(b.dataset.id);
+});
 $('#continue').addEventListener('click', e => {
   const go = e.target.closest('[data-go]');
   if (go) {
@@ -1238,7 +1345,8 @@ async function renderDetail() {
       <button class="link" id="d-note">＋ 写笔记</button>
     </div>
     <div class="card note-group">${notes.length ? notes.map(noteHTML).join('') : '<div class="empty" style="padding:24px">还没有笔记<br /><small>阅读时长按选中文字，就能保存摘抄</small></div>'}</div>
-    <button class="btn danger" id="d-del" style="margin-top:24px">删除这本书</button>`;
+    <button class="btn ghost ai-only" id="d-ai" style="margin-top:24px">✦ 问 Claude 关于这本书</button>
+    <button class="btn danger" id="d-del" style="margin-top:12px">删除这本书</button>`;
 
   $('#d-back').onclick = () => goTab(S.tab);
   $('#d-edit').onclick = () => openBookForm(b);
@@ -1259,16 +1367,21 @@ async function renderDetail() {
   if ($('#d-log')) $('#d-log').onclick = () => openLog(b);
   $('#d-note').onclick = () => openNoteEditor({ bookId: b.id });
   $$('#v-detail .note').forEach(el => el.onclick = () => openNoteEditor(notes.find(n => n.id === el.dataset.id)));
-  $('#d-del').onclick = async () => {
-    if (!(await ask(`确定删除《${b.title}》吗？\n这本书的笔记也会一起删除，无法恢复。`))) return;
-    await DB.del('books', b.id);
-    try { await LocalDB.del('contents', b.id); } catch {}
-    for (const a of [b.contentAsset, b.coverAsset]) if (a && assetsNS) assetsNS.delete(a).catch(() => {});
-    for (const n of notes) await DB.del('notes', n.id);
-    S.books = S.books.filter(x => x.id !== b.id);
-    toast('已删除');
-    goTab(S.tab);
-  };
+  $('#d-ai').onclick = () => aiOpen(b.id);
+  $('#d-del').onclick = () => deleteBook(b);
+}
+async function deleteBook(b) {
+  if (!(await ask(`确定删除《${b.title}》吗？\n这本书的笔记也会一起删除，无法恢复。`))) return false;
+  const notes = (await DB.all('notes')).filter(n => n.bookId === b.id);
+  await DB.del('books', b.id);
+  try { await LocalDB.del('contents', b.id); } catch {}
+  for (const a of [b.contentAsset, b.coverAsset]) if (a && assetsNS) assetsNS.delete(a).catch(() => {});
+  for (const n of notes) await DB.del('notes', n.id);
+  S.books = S.books.filter(x => x.id !== b.id);
+  delete AI.chats[b.id];
+  toast('已删除');
+  goTab(S.tab);
+  return true;
 }
 
 /* ---------- 纸质书：记录阅读 ---------- */
@@ -1465,6 +1578,7 @@ function applyReaderSettings() {
   $('#s-lh').value = settings.lineHeight;
   $$('#s-themes button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.theme));
   $$('#s-fonts button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.font));
+  $$('#s-turn button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.turnAnim));
 }
 
 async function openReader(id) {
@@ -1770,10 +1884,14 @@ function updateNextBtn() {
 }
 const curLabel = () => R.isPdf ? `第 ${pdfPos().page} 页` : R.chapters[R.ch].title;
 
+function chapterHTML(i) {
+  const c = R.chapters[i];
+  return (R.book.format === 'txt' ? `<h2 class="ch-title">${esc(c.title)}</h2>` : '') + c.html;
+}
 function renderChapter(i, ratio = 0) {
   R.ch = clamp(i, 0, R.chapters.length - 1);
   const c = R.chapters[R.ch];
-  $('#rd-content').innerHTML = (R.book.format === 'txt' ? `<h2 class="ch-title">${esc(c.title)}</h2>` : '') + c.html;
+  $('#rd-content').innerHTML = chapterHTML(R.ch);
   $('#rd-prev').hidden = R.ch === 0;
   const last = R.ch === R.chapters.length - 1;
   $('#rd-next').textContent = last ? (R.book.status === 'done' ? '全书完' : '全书完 · 标记为读完 ✓') : '下一章 ›';
@@ -1837,10 +1955,45 @@ sc.addEventListener('scroll', () => {
 // 翻页：滚动一屏；到了章节末尾就进入下一章
 function page(dir) {
   const max = sc.scrollHeight - sc.clientHeight;
-  if (!R.isPdf && dir > 0 && sc.scrollTop >= max - 4) { if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); return; }
-  if (!R.isPdf && dir < 0 && sc.scrollTop <= 4) { if (R.ch > 0) renderChapter(R.ch - 1, 1); return; }
-  sc.scrollBy({ top: dir * (sc.clientHeight - parseFloat(settings.fontSize) * settings.lineHeight * 2), behavior: 'smooth' });
+  if (!R.isPdf && dir > 0 && sc.scrollTop >= max - 4) { if (R.ch < R.chapters.length - 1) { renderChapter(R.ch + 1, 0); animTurn(dir); } return; }
+  if (!R.isPdf && dir < 0 && sc.scrollTop <= 4) { if (R.ch > 0) { renderChapter(R.ch - 1, 1); animTurn(dir); } return; }
+  const d = dir * (sc.clientHeight - (R.isPdf ? 60 : parseFloat(settings.fontSize) * settings.lineHeight * 2));
+  if (settings.turnAnim === 'scroll') { sc.scrollBy({ top: d, behavior: 'smooth' }); return; }
+  if ((dir > 0 && sc.scrollTop >= max - 4) || (dir < 0 && sc.scrollTop <= 4)) return;
+  sc.scrollTop += d;
+  animTurn(dir);
 }
+// 翻页动画：新的一页从翻页方向滑进来
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function animTurn(dir) {
+  if (settings.turnAnim !== 'slide' || reduceMotion.matches || !$('#rd-content').animate) return;
+  $('#rd-content').animate([{ transform: `translateX(${dir * 46}px)`, opacity: 0.25 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.7,.2,1)' });
+}
+// 左右滑动翻页（PDF 放大时先横向拖动，到边了再翻页）
+let swipe = null;
+sc.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1) { swipe = null; return; }
+  const t = e.touches[0];
+  swipe = { x: t.clientX, y: t.clientY, t: Date.now(), sl: sc.scrollLeft };
+}, { passive: true });
+sc.addEventListener('touchmove', e => { if (e.touches.length !== 1) swipe = null; }, { passive: true });
+sc.addEventListener('touchend', e => {
+  const s = swipe; swipe = null;
+  if (!s || !R.book) return;
+  const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+  if (Date.now() - s.t > 700 || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  if (getSelection().toString()) return;
+  if (R.isPdf && $('#reader').classList.contains('zoomed')) {
+    const max = sc.scrollWidth - sc.clientWidth;
+    if ((dx < 0 && s.sl < max - 2) || (dx > 0 && s.sl > 2)) return;
+  }
+  $('#reader').classList.add('hide-bars');
+  const dir = dx < 0 ? 1 : -1;
+  if (R.isPdf) {
+    const { page: p } = pdfPos(), target = clamp(p + dir, 1, R.pageEls.length);
+    if (target !== p) { goPdfPage(target); animTurn(dir); }
+  } else page(dir);
+}, { passive: true });
 // 点屏幕：左边四分之一上一页，右边四分之一下一页，中间显示/隐藏工具栏
 sc.addEventListener('click', e => {
   if (e.target.closest('button') || getSelection().toString()) return;
@@ -1861,6 +2014,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'ArrowLeft') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfPos().page - 1); else if (R.ch > 0) renderChapter(R.ch - 1, 0); }
   else if (k === 'Escape') closeReader(false);
   else if (k === 'b' || k === 'B') $('#rd-bm').click();
+  else if ((k === 'l' || k === 'L') && document.body.classList.contains('has-listen')) $('#rd-listen').click();
 });
 // 转屏 / 分屏改变宽度后，保持阅读位置
 let lastW = window.innerWidth, resizeT;
@@ -1899,7 +2053,8 @@ async function closeReader(toDetail = false) {
   $('#rd-mark').hidden = true;
   if (R.isPdf) { pdfObs?.disconnect(); R.pageEls?.forEach(unrenderPdfPage); R.pdf?.destroy(); R.pdf = null; R.isPdf = false; $('#rd-content').innerHTML = ''; }
   $('#reader').hidden = true;
-  $('#rd-sel').hidden = true;
+  $('#rd-selbar').hidden = true;
+  if (L.on && L.src === 'book') stopListen();
   $$('.sheet-wrap.open').forEach(w => w.classList.remove('open'));
   document.body.style.overflow = '';
   if (toDetail && id) openDetail(id);
@@ -2021,6 +2176,7 @@ $('#s-size').addEventListener('input', e => keepPlace(() => settings.fontSize = 
 $('#s-lh').addEventListener('input', e => keepPlace(() => settings.lineHeight = +e.target.value));
 $('#s-themes').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) keepPlace(() => settings.theme = b.dataset.v); });
 $('#s-fonts').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) keepPlace(() => settings.font = b.dataset.v); });
+$('#s-turn').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; settings.turnAnim = b.dataset.v; saveSettings(); applyReaderSettings(); });
 
 /* ---------- 摘抄与想法 ---------- */
 document.addEventListener('selectionchange', () => {
@@ -2028,15 +2184,25 @@ document.addEventListener('selectionchange', () => {
   const sel = getSelection();
   const t = sel.toString().trim();
   const inside = sel.rangeCount && $('#rd-content').contains(sel.anchorNode);
-  if (t && inside) { R.sel = t; $('#rd-sel').hidden = false; $('#reader').classList.add('hide-bars'); }
-  else $('#rd-sel').hidden = true;
+  if (t && inside) { R.sel = t; $('#rd-selbar').hidden = false; $('#reader').classList.add('hide-bars'); }
+  else $('#rd-selbar').hidden = true;
 });
-$('#rd-sel').addEventListener('pointerdown', e => {
-  e.preventDefault();
+$('#rd-selbar').addEventListener('pointerdown', e => e.preventDefault());
+$('#rd-selbar').addEventListener('click', e => {
+  const btn = e.target.closest('[data-a]'); if (!btn) return;
   const quote = R.sel;
   getSelection().removeAllRanges();
-  $('#rd-sel').hidden = true;
-  openNoteEditor({ bookId: R.book.id, quote, chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() });
+  $('#rd-selbar').hidden = true;
+  const a = btn.dataset.a;
+  if (a === 'note') openNoteEditor({ bookId: R.book.id, quote, chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() });
+  else if (a === 'listen') speakText(quote, '朗读选中文字');
+  else if (a === 'ask') { aiOpen(R.book.id); setAiQuote(quote); setTimeout(() => $('#ai-text').focus(), 300); }
+  else if (a === 'explain') { aiOpen(R.book.id); aiSend('请解释这段文字的意思；如果有古文、典故、难词或言外之意，请一并说明，并联系上下文。', { quote, display: '解释这段', deep: true }); }
+  else if (a === 'translate') {
+    const zh = (quote.match(/[\u4e00-\u9fff]/g) || []).length > quote.length * 0.3;
+    aiOpen(R.book.id);
+    aiSend(zh ? '把这段翻译成英文；如果是古文，先译成现代白话，再给英文。最后用一两句点出翻译难点。' : '把这段翻译成通顺的简体中文，最后用一两句点出值得注意的词或表达。', { quote, display: zh ? '翻译成英文' : '翻译成中文' });
+  }
 });
 $('#rd-note').addEventListener('click', () => openNoteEditor({ bookId: R.book.id, chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() }));
 async function showBookNotes() {
@@ -2066,6 +2232,524 @@ async function flushTime() {
   await addLog(s);
   await saveBook(R.book);
 }
+
+/* =========================================================
+   长按菜单
+   ========================================================= */
+let menuBook = null;
+function openBookMenu(id) {
+  const b = S.books.find(x => x.id === id); if (!b) return;
+  menuBook = b;
+  $('#bmn-head').innerHTML = `${coverHTML(b)}<div style="min-width:0"><h3>${esc(b.title)}</h3><div class="muted" style="font-size:13px">${esc(b.author || '作者未知')} · ${pctText(b)}</div></div>`;
+  $('#bmn-status').innerHTML = Object.entries(STATUS).map(([k, l]) => `<button data-s="${k}" class="${b.status === k ? 'on' : ''}">${l}</button>`).join('');
+  $('#bmn-open div').textContent = b.type === 'file' ? (b.progress > 0 ? `继续阅读 · ${pctText(b)}` : '开始阅读') : '记录一次阅读';
+  openSheet('sh-bookmenu');
+}
+$('#bmn-status').addEventListener('click', async e => {
+  const s = e.target.closest('[data-s]'); if (!s || !menuBook) return;
+  setStatus(menuBook, s.dataset.s);
+  await saveBook(menuBook);
+  $$('#bmn-status button').forEach(x => x.classList.toggle('on', x === s));
+  if (s.dataset.s === 'done') toast('🎉 恭喜读完！');
+  renderLibrary();
+});
+$('#bmn-open').addEventListener('click', () => { closeSheet('sh-bookmenu'); if (menuBook.type === 'file') openReader(menuBook.id); else openLog(menuBook); });
+$('#bmn-detail').addEventListener('click', () => { closeSheet('sh-bookmenu'); openDetail(menuBook.id); });
+$('#bmn-ai').addEventListener('click', () => { closeSheet('sh-bookmenu'); aiOpen(menuBook.id); });
+$('#bmn-del').addEventListener('click', async () => { closeSheet('sh-bookmenu'); await deleteBook(menuBook); });
+
+/* ---------- 面板下拉关闭（像原生 App 一样） ---------- */
+$$('.sheet').forEach(sh => {
+  let y0 = null, dy = 0;
+  sh.addEventListener('touchstart', e => {
+    y0 = null;
+    if (sh.scrollTop > 0 || e.touches.length !== 1 || e.target.closest('textarea,input,select,.ai-msgs,.ai-chips')) return;
+    y0 = e.touches[0].clientY; dy = 0;
+  }, { passive: true });
+  sh.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0) { sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  sh.addEventListener('touchend', () => {
+    if (y0 == null) return;
+    y0 = null;
+    sh.style.transition = ''; sh.style.transform = '';
+    if (dy > 90) sh.closest('.sheet-wrap').classList.remove('open');
+  });
+});
+
+/* =========================================================
+   Claude 读书伙伴：解释 / 翻译 / 总结 / 聊这本书
+   ========================================================= */
+let sampleNS = null, sampleImages = false;
+const AI = { chats: {}, bookId: null, busy: false, ctl: null, deep: false, voice: false, quote: '' };
+(async () => {
+  if (!window.claude?.use) return;
+  try { sampleNS = await claude.use('sample'); } catch {}
+  if (!sampleNS) return;
+  try { sampleImages = !!(await sampleNS.limits()).images; } catch {}
+  document.body.classList.add('has-ai');
+})();
+
+const BLOCK_SEL = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,dt,dd,figcaption,td,th';
+function blocksOf(root) {
+  const out = [];
+  for (const el of root.querySelectorAll(BLOCK_SEL)) {
+    if (el.parentElement?.closest(BLOCK_SEL)) continue;
+    const text = el.textContent.replace(/\s+/g, ' ').trim();
+    if (text) out.push({ el, text });
+  }
+  if (!out.length) for (const el of root.querySelectorAll('div')) {
+    if (el.querySelector('div')) continue;
+    const text = el.textContent.replace(/\s+/g, ' ').trim();
+    if (text) out.push({ el, text });
+  }
+  return out;
+}
+function chapterBlocks(i) { const t = document.createElement('template'); t.innerHTML = chapterHTML(i); return blocksOf(t.content); }
+async function pageText(p) {
+  try {
+    const tc = await (await R.pdf.getPage(p)).getTextContent();
+    return tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+/g, ' ').trim();
+  } catch { return ''; }
+}
+function pageImage(p) {
+  const c = R.pageEls?.[p - 1]?.querySelector('canvas');
+  if (!c || !c.width) return Promise.resolve(null);
+  return new Promise(res => c.toBlob(b => res(b), 'image/jpeg', 0.85));
+}
+
+// 把当前读到的地方整理成给 Claude 看的上下文
+async function readingContext(bookId, full) {
+  const book = S.books.find(b => b.id === bookId);
+  const ctx = { book, label: '', text: '', image: null, notes: '' };
+  try {
+    const notes = (await DB.all('notes')).filter(n => n.bookId === bookId).slice(-12);
+    ctx.notes = notes.map(n => '- ' + [n.quote && `摘抄「${n.quote.slice(0, 200)}」`, n.text && `想法：${n.text.slice(0, 200)}`].filter(Boolean).join(' ')).join('\n');
+  } catch {}
+  if (!R.book || R.book.id !== bookId || $('#reader').hidden) return ctx;
+  if (!R.isPdf) {
+    const txt = chapterBlocks(R.ch).map(b => b.text).join('\n');
+    const lim = full ? 30000 : 7000;
+    if (txt.length <= lim) ctx.text = txt;
+    else {
+      const st = clamp(Math.round(currentRatio() * txt.length - lim * 0.6), 0, txt.length - lim);
+      ctx.text = (st > 0 ? '……' : '') + txt.slice(st, st + lim) + (st + lim < txt.length ? '……' : '');
+    }
+    ctx.label = `第 ${R.ch + 1} 章「${R.chapters[R.ch].title}」` + (full ? '' : `（这一章的 ${Math.round(currentRatio() * 100)}% 处）`);
+    return ctx;
+  }
+  const p = pdfPos().page, n = R.pageEls.length;
+  ctx.label = `第 ${p} 页（共 ${n} 页）`;
+  const pages = full ? [p - 2, p - 1, p, p + 1, p + 2] : [p, p + 1];
+  for (const q of pages) if (q >= 1 && q <= n) { const t = await pageText(q); if (t) ctx.text += `[第 ${q} 页]\n${t}\n`; }
+  ctx.text = ctx.text.slice(0, 30000);
+  if (!ctx.text && sampleImages) ctx.image = await pageImage(p);
+  return ctx;
+}
+function aiRules(ctx) {
+  const b = ctx.book;
+  let s = `你是用户的读书伙伴，在一个阅读 App 里陪用户读书，像朋友一样实时聊天。\n书名：《${b.title}》` + (b.author ? `\n作者：${b.author}` : '') + `\n阅读进度：${pctText(b)}`;
+  if (ctx.label) s += `\n用户现在读到：${ctx.label}`;
+  s += '\n\n回答要求：\n- 默认用简体中文；用户要求翻译时用要求的语言。\n- 简洁、口语化，适合在手机上看；需要时用简短的分点，不用表格。\n- 以下面给出的原文为依据；原文没有的内容可以结合你对这本书的了解，但要说明来源是你的了解；不确定就直说，不要编造情节。\n- 用户可能让你把回答读出来，少用特殊符号。\n- 没读到的后续情节不要主动剧透，除非用户要求。';
+  if (ctx.text) s += `\n\n【用户正在读的原文】\n"""\n${ctx.text}\n"""`;
+  if (ctx.image) s += '\n\n【附图】是用户屏幕上正在看的这一页（扫描图片，没有文字），和这一页有关的问题请看图回答。';
+  if (ctx.notes) s += `\n\n【用户在这本书里记的笔记】\n${ctx.notes}`;
+  s += '\n\n下面是用户和你的对话。';
+  return s;
+}
+function mdLite(t) {
+  return esc(t)
+    .replace(/^#{1,6}\s*(.+)$/gm, '<b>$1</b>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/^\s*[-*•]\s+/gm, '• ')
+    .replace(/\n/g, '<br>');
+}
+const aiChat = () => (AI.chats[AI.bookId] ||= []);
+
+function aiOpen(bookId) {
+  if (!sampleNS) { toast('这里暂时用不了 Claude'); return; }
+  if (AI.bookId !== bookId) { AI.ctl?.abort(); AI.quote = ''; }
+  AI.bookId = bookId;
+  const b = S.books.find(x => x.id === bookId);
+  $('#ai-title').textContent = b ? `问 Claude ·《${b.title}》` : '问 Claude';
+  setAiQuote(AI.quote);
+  renderAiChips();
+  renderAi();
+  fitAiSheet();
+  openSheet('sh-ai');
+}
+function setAiQuote(q) {
+  AI.quote = q || '';
+  $('#ai-quote').hidden = !AI.quote;
+  $('#ai-quote span').textContent = AI.quote ? `「${AI.quote}」` : '';
+}
+$('#ai-quote-x').addEventListener('click', () => setAiQuote(''));
+$('#ai-close').addEventListener('click', () => closeSheet('sh-ai'));
+$('#ai-deep').addEventListener('click', () => { AI.deep = !AI.deep; $('#ai-deep').classList.toggle('on', AI.deep); toast(AI.deep ? '深入思考：回答更仔细，但要多等一会儿' : '快速回答'); });
+$('#ai-voice').addEventListener('click', () => {
+  AI.voice = !AI.voice;
+  $('#ai-voice').classList.toggle('on', AI.voice);
+  toast(AI.voice ? '回答完会自动读出来' : '已关闭自动朗读');
+  if (AI.voice) unlockWebSpeech();
+});
+
+function renderAiChips() {
+  const inReader = R.book && R.book.id === AI.bookId && !$('#reader').hidden;
+  const chips = !inReader
+    ? [['这本书讲了什么？', {}], ['帮我回顾一下我记的笔记', {}], ['推荐几本类似的书', {}], ['读这本书前需要了解什么背景？', {}]]
+    : R.isPdf
+      ? [['讲讲这一页', {}], ['总结最近几页', { full: true, deep: true }], ['这里的人物和关系', {}], ['有什么值得注意的细节？', {}]]
+      : [['总结这一章', { full: true, deep: true }], ['这一段在讲什么？', {}], ['帮我梳理人物/概念', { full: true }], ['出 3 道题考考我', { full: true }]];
+  $('#ai-chips').innerHTML = chips.map(([t], i) => `<button data-i="${i}">${esc(t)}</button>`).join('');
+  $('#ai-chips').onclick = e => { const c = e.target.closest('[data-i]'); if (c) { const [t, o] = chips[+c.dataset.i]; aiSend(t, o); } };
+}
+
+function renderAi() {
+  const box = $('#ai-msgs'), msgs = aiChat();
+  box.innerHTML = msgs.length ? '' : `<div class="ai-hello">✦ 可以问我这本书里的任何问题<br />选中文字可以直接「解释」「翻译」<br />${sampleImages ? 'PDF 扫描页我也能看图回答<br />' : ''}点 🔊 自动朗读，就像在和我说话</div>`;
+  msgs.forEach((m, i) => box.append(aiBubble(m, i)));
+  box.scrollTop = box.scrollHeight;
+}
+function aiBubble(m, i) {
+  const el = document.createElement('div');
+  el.className = 'ai-msg ' + (m.role === 'user' ? 'user' : 'bot') + (m.wait ? ' wait' : '');
+  if (m.role === 'user') {
+    if (m.quote) { const q = document.createElement('div'); q.className = 'q'; q.textContent = m.quote; el.append(q); }
+    el.append(document.createTextNode(m.display || m.content));
+    return el;
+  }
+  el.innerHTML = m.wait && !m.content ? '思考中…' : mdLite(m.content);
+  if (m.note) { const n = document.createElement('div'); n.className = 'ai-note'; n.textContent = m.note; el.append(n); }
+  if (!m.wait && m.content && !m.err) {
+    const acts = document.createElement('div');
+    acts.className = 'ai-acts';
+    acts.innerHTML = `<button data-act="say" class="listen-only">🔊 朗读</button><button data-act="note">✎ 存为笔记</button>`;
+    acts.onclick = e => {
+      const a = e.target.closest('[data-act]')?.dataset.act;
+      if (a === 'say') speakText(m.content, 'Claude 的回答');
+      if (a === 'note') saveAiNote(i);
+    };
+    el.append(acts);
+  }
+  return el;
+}
+function saveAiNote(i) {
+  const msgs = aiChat(), m = msgs[i], q = msgs[i - 1];
+  const inReader = R.book && R.book.id === AI.bookId && !$('#reader').hidden;
+  closeSheet('sh-ai');
+  openNoteEditor({
+    bookId: AI.bookId, quote: q?.quote || '', text: `问 Claude：${q?.display || q?.content || ''}\n\n${m.content}`,
+    ...(inReader ? { chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() } : {}),
+  });
+}
+
+async function aiSend(question, opts = {}) {
+  if (!sampleNS) return;
+  if (AI.busy) { toast('等这条回答完，或先点 ■ 停止'); return; }
+  const quote = opts.quote ?? AI.quote;
+  setAiQuote('');
+  const msgs = aiChat(), bookId = AI.bookId;
+  const content = quote ? `${question}\n\n引用的原文：「${quote}」` : question;
+  msgs.push({ role: 'user', content, display: opts.display || question, quote });
+  const bot = { role: 'assistant', content: '', wait: true };
+  msgs.push(bot);
+  renderAi();
+  AI.busy = true; setSendBtn();
+  const ctl = AI.ctl = new AbortController();
+  const box = $('#ai-msgs');
+  const update = () => {
+    if (AI.bookId !== bookId) return;
+    const last = box.lastElementChild;
+    const fresh = aiBubble(bot, msgs.indexOf(bot));
+    if (last) last.replaceWith(fresh); else box.append(fresh);
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 160) box.scrollTop = box.scrollHeight;
+  };
+  try {
+    const ctx = await readingContext(bookId, opts.full);
+    if (ctl.signal.aborted) throw { code: 'cancelled' };
+    const hist = msgs.slice(0, -1).filter(m => !m.err && m.content).slice(-12).map(m => ({ role: m.role, content: m.content }));
+    while (hist.length && hist[0].role !== 'user') hist.shift();
+    const deep = opts.deep || AI.deep;
+    const { text, truncated } = await sampleNS([{ role: 'user', content: aiRules(ctx) }, ...hist], {
+      cache: false, signal: ctl.signal, modelTier: deep ? 'default' : 'quick',
+      ...(ctx.image ? { images: [ctx.image] } : {}),
+      onText: ({ text }) => { bot.content = text; update(); },
+    });
+    bot.content = text; bot.wait = false;
+    if (truncated) bot.note = '（回答太长被截断了，可以让它接着说）';
+    update();
+    if (AI.voice && AI.bookId === bookId && $('#sh-ai').classList.contains('open')) speakText(text, 'Claude 的回答');
+  } catch (e) {
+    bot.wait = false;
+    const code = e?.code || 'upstream_error';
+    if (code === 'cancelled') { bot.content = e.text || bot.content; bot.note = '（已停止）'; if (!bot.content) { bot.content = '已停止'; bot.err = true; } }
+    else {
+      bot.content = code === 'refused' ? '' : (e.text || '');
+      bot.note = AI_ERR[code] || '连接出了点问题，可以再试一次。';
+      if (!bot.content) { bot.content = bot.note; bot.note = ''; bot.err = true; }
+      if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(code)) { sampleNS = null; document.body.classList.remove('has-ai'); }
+    }
+    update();
+  } finally {
+    if (AI.ctl === ctl) { AI.busy = false; AI.ctl = null; setSendBtn(); }
+  }
+}
+const AI_ERR = {
+  not_granted: '没有获得使用 Claude 的许可，可以在这个页面的权限设置里打开。',
+  sampling_disabled: '这个账号暂时不能在这里使用 Claude。',
+  rate_limited: '问得有点频繁了，稍等一会儿再问吧。',
+  session_expired: '登录过期了，请重新登录 Claude 后再试。',
+  refused: 'Claude 没有回答这个问题，换个问法试试。',
+  prompt_too_large: '内容太长了，少选一点文字，或问得具体一些。',
+  image_rejected: '这一页的图片发送失败，换一页试试。',
+  images_unavailable: '这里暂时不能把页面图片发给 Claude。',
+  empty_completion: 'Claude 没有给出回答，换个问法试试。',
+};
+function setSendBtn() {
+  $('#ai-send').textContent = AI.busy ? '■' : '↑';
+  $('#ai-send').setAttribute('aria-label', AI.busy ? '停止' : '发送');
+}
+function submitAi() {
+  if (AI.busy) { AI.ctl?.abort(); return; }
+  const t = $('#ai-text').value.trim();
+  if (!t) { if (AI.quote) aiSend('说说这段', { display: '说说这段' }); return; }
+  $('#ai-text').value = ''; growAi();
+  aiSend(t);
+}
+$('#ai-send').addEventListener('click', submitAi);
+$('#ai-text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitAi(); } });
+function growAi() { const t = $('#ai-text'); t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; }
+$('#ai-text').addEventListener('input', growAi);
+// iPhone 弹出键盘时，让对话面板留在键盘上方
+function fitAiSheet() {
+  const vv = window.visualViewport, w = $('#sh-ai');
+  if (!vv || window.innerWidth >= 700) { w.style.top = w.style.height = w.style.bottom = ''; return; }
+  w.style.top = vv.offsetTop + 'px'; w.style.height = vv.height + 'px'; w.style.bottom = 'auto';
+  $('#sh-ai .sheet').style.height = Math.min(vv.height * 0.92, window.innerHeight * 0.86) + 'px';
+}
+window.visualViewport?.addEventListener('resize', fitAiSheet);
+window.visualViewport?.addEventListener('scroll', fitAiSheet);
+$('#rd-ai').addEventListener('click', () => aiOpen(R.book.id));
+
+/* =========================================================
+   听书：Claude 的声音朗读（不支持时用系统语音）
+   ========================================================= */
+let ttsNS = null;
+const webTTS = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+const L = { on: false, paused: false, kind: null, src: null, gen: null, handed: [], cur: null, filling: false, exhausted: false, scanned: 0, token: 0, live: null, liveCh: -1 };
+function updateListenAvail() { document.body.classList.toggle('has-listen', !!ttsNS || webTTS); }
+updateListenAvail();
+(async () => {
+  if (!window.claude?.use) return;
+  try { ttsNS = await claude.use('tts'); } catch {}
+  if (!ttsNS) return;
+  ttsNS.setRate?.(settings.ttsRate || 1).catch?.(() => {});
+  ttsNS.onState(onTtsState);
+  ttsNS.onLine(onTtsLine);
+  updateListenAvail();
+})();
+
+function splitLong(text, max = 400) {
+  if (text.length <= max) return [text];
+  const parts = [], sents = text.match(/[^。！？!?；;.…]+[。！？!?；;.…」』”"]*\s*/g) || [text];
+  let cur = '';
+  for (let s of sents) {
+    while (s.length > max) { if (cur) { parts.push(cur); cur = ''; } parts.push(s.slice(0, max)); s = s.slice(max); }
+    if ((cur + s).length > max) { parts.push(cur); cur = ''; }
+    cur += s;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts.map(p => p.trim()).filter(Boolean);
+}
+function* textLines(text) { let k = 0; for (const t of text.split(/\n+/)) for (const p of splitLong(t.trim())) if (p) yield { id: 't' + k++, text: p }; }
+function* chapterLines(ch, i) {
+  for (; ch < R.chapters.length; ch++, i = 0) {
+    const bl = chapterBlocks(ch);
+    for (; i < bl.length; i++) { let k = 0; for (const p of splitLong(bl[i].text)) yield { id: `c${ch}.${i}.${k++}`, text: p, ch, i }; }
+  }
+}
+async function* pdfLines(p) {
+  for (; p <= R.pdf.numPages; p++) {
+    const t = await pageText(p);
+    if (!t) { yield { scanned: p }; return; }
+    let k = 0;
+    for (const para of t.replace(/([。！？.!?])\n/g, '$1\n\n').split(/\n{2,}/)) for (const s of splitLong(para.replace(/\n/g, ' ').trim())) if (s) yield { id: `p${p}.${k++}`, text: s, page: p };
+  }
+}
+async function pullLines(n) {
+  const out = [];
+  while (out.length < n) {
+    const r = await L.gen.next();
+    if (r.done) { L.exhausted = true; break; }
+    if (r.value.scanned) { L.scanned = r.value.scanned; L.exhausted = true; break; }
+    out.push(r.value);
+  }
+  return out;
+}
+function liveBlocks() {
+  if (L.liveCh !== R.ch || !L.live || !L.live[0]?.el.isConnected) { L.live = blocksOf($('#rd-content')); L.liveCh = R.ch; }
+  return L.live;
+}
+function lineStarted(line) {
+  L.cur = line;
+  if (L.src !== 'book' || !R.book || $('#reader').hidden) return;
+  if (line.page) { if (pdfPos().page !== line.page) goPdfPage(line.page); return; }
+  if (line.ch == null) return;
+  if (line.ch !== R.ch) renderChapter(line.ch, 0);
+  $$('#rd-content .tts-on').forEach(x => x.classList.remove('tts-on'));
+  const el = liveBlocks()[line.i]?.el;
+  if (!el) return;
+  el.classList.add('tts-on');
+  const r = el.getBoundingClientRect();
+  if (r.top < 70 || r.bottom > window.innerHeight - 70) sc.scrollTo({ top: sc.scrollTop + r.top - window.innerHeight * 0.28, behavior: 'smooth' });
+}
+
+function startListen(src, gen, label) {
+  stopListen(true);
+  if (!ttsNS && !webTTS) return;
+  Object.assign(L, { on: true, paused: false, src, gen, handed: [], cur: null, filling: false, exhausted: false, scanned: 0, kind: ttsNS ? 'tts' : 'web', live: null, liveCh: -1 });
+  const tok = ++L.token;
+  $('#lb-label').textContent = label;
+  $('#lb-pause').textContent = '❚❚';
+  $('#lb-rate').textContent = (settings.ttsRate || 1).toFixed(1) + '×';
+  $('#listen-bar').hidden = false;
+  $('#rd-listen').classList.add('on');
+  if (L.kind === 'web') { unlockWebSpeech(); webNext(tok); }
+  else ttsBegin(tok);
+}
+function stopListen(silent) {
+  if (!L.on) return;
+  L.on = false; L.token++;
+  if (L.kind === 'tts') ttsNS?.stop().catch(() => {});
+  else if (webTTS) speechSynthesis.cancel();
+  $$('#rd-content .tts-on').forEach(x => x.classList.remove('tts-on'));
+  $('#listen-bar').hidden = true;
+  $('#rd-listen').classList.remove('on');
+}
+function finishListen() {
+  const scanned = L.scanned, src = L.src;
+  stopListen();
+  if (scanned) toast(`第 ${scanned} 页是扫描图片，没有文字可读。${sampleNS && sampleImages ? '可以点「问 Claude」让它讲讲这一页。' : ''}`, 4000);
+  else if (src === 'book') toast('读完啦');
+}
+function listenError(code) {
+  stopListen();
+  if (code === 'not_granted' || code === 'unavailable') {
+    ttsNS = null; updateListenAvail();
+    toast(code === 'not_granted' ? '朗读功能被关掉了，可以在这个页面的权限菜单里重新打开' : '朗读暂时不可用');
+  } else if (code === 'no_gesture') toast('再点一下 🎧 就能开始');
+  else if (code === 'busy') toast('麦克风正在使用，稍后再试');
+  else if (code === 'rate_limited') toast('朗读用得有点多了，稍后再试');
+  else toast('朗读出了点问题，再试一次');
+}
+
+// —— Claude 声音（tts）——
+async function ttsBegin(tok) {
+  const lines = await pullLines(8);
+  if (tok !== L.token) return;
+  if (!lines.length) { finishListen(); return; }
+  L.handed = lines.slice();
+  ttsNS.speak(lines.map(l => ({ text: l.text, id: l.id })), { rate: settings.ttsRate || 1 }).catch(e => ttsCatch(e, tok));
+}
+async function ttsRefill(tok) {
+  if (L.filling || L.exhausted) return;
+  L.filling = true;
+  const more = await pullLines(8);
+  L.filling = false;
+  if (tok !== L.token || !more.length) return;
+  L.handed.push(...more);
+  ttsNS.add(more.map(l => ({ text: l.text, id: l.id }))).catch(e => ttsCatch(e, tok));
+}
+function ttsCatch(e, tok) {
+  if (tok !== L.token || !L.on) return;
+  if (e?.code === 'stopped') return; // onState 会处理
+  listenError(e?.code);
+}
+function onTtsLine({ id }) {
+  if (!L.on || L.kind !== 'tts') return;
+  const idx = L.handed.findIndex(l => l.id === id);
+  if (idx < 0) return;
+  const line = L.handed[idx];
+  L.handed.splice(0, idx + 1);
+  lineStarted(line);
+  if (L.handed.length < 4) ttsRefill(L.token);
+}
+function onTtsState({ state, reason }) {
+  if (!L.on || L.kind !== 'tts') return;
+  if (state === 'paused') { L.paused = true; $('#lb-pause').textContent = '▶'; }
+  else if (state === 'speaking') { L.paused = false; $('#lb-pause').textContent = '❚❚'; }
+  else if (state === 'idle') {
+    if (reason === 'replaced') return;
+    if (reason === 'completed') {
+      if (L.exhausted && !L.handed.length) finishListen();
+      else if (!L.filling) { const tok = L.token; ttsBegin(tok); }
+      return;
+    }
+    if (['viewer_stopped', 'stopped', 'hidden', 'interrupted', 'time_limit'].includes(reason)) { stopListen(); return; }
+    listenError(reason);
+  }
+}
+
+// —— 系统语音（iPhone / iPad 上 Claude 声音不可用时）——
+let webUnlocked = false;
+function unlockWebSpeech() {
+  if (!webTTS || webUnlocked || ttsNS) return;
+  webUnlocked = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {}
+}
+function pickVoice(lang) {
+  const vs = speechSynthesis.getVoices().filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(lang.slice(0, 2)));
+  return vs.find(v => /premium|enhanced|高级|增强/i.test(v.name) && v.lang.toLowerCase().includes(lang.slice(3).toLowerCase()))
+    || vs.find(v => /premium|enhanced|高级|增强/i.test(v.name))
+    || vs.find(v => v.lang.toLowerCase().replace('_', '-') === lang.toLowerCase()) || vs[0] || null;
+}
+async function webNext(tok) {
+  if (tok !== L.token) return;
+  const [line] = await pullLines(1);
+  if (tok !== L.token) return;
+  if (!line) { finishListen(); return; }
+  const u = new SpeechSynthesisUtterance(line.text);
+  const zh = (line.text.match(/[一-鿿]/g) || []).length > line.text.length * 0.2;
+  u.lang = zh ? 'zh-CN' : 'en-US';
+  const v = pickVoice(u.lang); if (v) u.voice = v;
+  u.rate = settings.ttsRate || 1;
+  u.onstart = () => { if (tok === L.token) lineStarted(line); };
+  u.onend = () => webNext(tok);
+  u.onerror = e => { if (tok !== L.token || e.error === 'interrupted' || e.error === 'canceled') return; window.__webErr = e.error; listenError('upstream_error'); };
+  speechSynthesis.speak(u);
+}
+
+// —— 控制 ——
+function speakText(text, label) {
+  if (!text?.trim()) return;
+  startListen('text', textLines(text), label);
+}
+function listenBook() {
+  if (!R.book) return;
+  if (R.isPdf) { startListen('book', pdfLines(pdfPos().page), '听书 · ' + R.book.title); return; }
+  const bl = liveBlocks();
+  let i = bl.findIndex(b => b.el.getBoundingClientRect().bottom > 90);
+  if (i < 0) i = 0;
+  startListen('book', chapterLines(R.ch, i), '听书 · ' + R.book.title);
+}
+$('#rd-listen').addEventListener('click', () => { if (L.on && L.src === 'book') stopListen(); else listenBook(); });
+$('#lb-stop').addEventListener('click', () => stopListen());
+$('#lb-pause').addEventListener('click', () => {
+  if (!L.on) return;
+  L.paused = !L.paused;
+  $('#lb-pause').textContent = L.paused ? '▶' : '❚❚';
+  if (L.kind === 'tts') (L.paused ? ttsNS.pause() : ttsNS.resume()).catch(() => {});
+  else L.paused ? speechSynthesis.pause() : speechSynthesis.resume();
+});
+$('#lb-rate').addEventListener('click', () => {
+  const rates = [0.8, 1, 1.2, 1.5];
+  settings.ttsRate = rates[(rates.indexOf(settings.ttsRate || 1) + 1) % rates.length];
+  saveSettings();
+  $('#lb-rate').textContent = settings.ttsRate.toFixed(1) + '×';
+  if (L.kind === 'tts') ttsNS?.setRate?.(settings.ttsRate).catch?.(() => {});
+});
 
 /* ---------- 阅读时屏幕常亮 ---------- */
 async function requestWake() { try { R.wake = await navigator.wakeLock?.request('screen'); } catch {} }
