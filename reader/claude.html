@@ -239,6 +239,15 @@
   .zooms { display: flex; gap: 8px; flex: 1; }
   .zooms button { flex: 1; padding: 9px 0; border-radius: 10px; background: var(--bg); border: 2px solid transparent; font-size: 14px; }
   .zooms button.on { border-color: var(--accent); }
+  /* 书签 */
+  #rd-bm svg { width: 22px; height: 22px; }
+  #rd-bm.on svg { fill: var(--accent); stroke: var(--accent); }
+  #rd-mark { position: absolute; top: 0; right: 18px; z-index: 1; width: 16px; height: 30px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); pointer-events: none; transition: opacity .2s; }
+  .bm-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+  .bm-go { flex: 1; min-width: 0; text-align: left; padding: 12px 4px; }
+  .bm-go b { display: block; font-size: 15px; }
+  .bm-go span { display: block; font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .bm-del { color: #c0392b; font-size: 14px; padding: 10px 6px; flex: none; }
   .toc-item { display: block; width: 100%; text-align: left; padding: 13px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
   .toc-item.on { color: var(--accent); font-weight: 700; }
   .opt-row { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
@@ -312,10 +321,12 @@
     <button class="rd-nav" id="rd-next">下一章 ›</button>
   </div>
   <div id="rd-mini-top"></div>
+  <div id="rd-mark" hidden></div>
   <div id="rd-mini"><span id="rd-mini-ch"></span><span id="rd-mini-pct"></span></div>
   <header class="rd-bar" id="rd-top">
     <button class="icon-btn" id="rd-close" aria-label="返回">‹</button>
     <div class="title" id="rd-title"></div>
+    <button class="icon-btn" id="rd-bm" aria-label="书签"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
     <button class="icon-btn" id="rd-info" aria-label="书籍详情" style="font-size:18px">ⓘ</button>
   </header>
   <footer class="rd-bar" id="rd-bottom">
@@ -370,8 +381,9 @@
 </div></div>
 
 <div class="sheet-wrap" id="sh-toc"><div class="sheet"><div class="grip"></div>
-  <h3>目录</h3>
+  <div class="seg" id="toc-tabs" style="margin-top:0"><button data-t="toc" class="on">目录</button><button data-t="bm">书签</button></div>
   <div id="toc-list"></div>
+  <div id="bm-list" hidden></div>
 </div></div>
 
 <div class="sheet-wrap" id="sh-set" data-mode="text"><div class="sheet"><div class="grip"></div>
@@ -1113,7 +1125,7 @@ async function renderDetail() {
         <div><b>${fmtDur(b.seconds)}</b><span>累计阅读</span></div>
         <div><b>${days ? days + ' 天' : '—'}</b><span>${b.finishedAt ? '用时' : '已开始'}</span></div>
       </div>
-      <div class="muted" style="margin-top:12px;font-size:12px;text-align:center">开始 ${fmtDate(b.startedAt)} · 读完 ${fmtDate(b.finishedAt)}</div>
+      <div class="muted" style="margin-top:12px;font-size:12px;text-align:center">开始 ${fmtDate(b.startedAt)} · 读完 ${fmtDate(b.finishedAt)}${b.bookmarks?.length ? ` · 书签 ${b.bookmarks.length} 个` : ''}</div>
     </div>
     <div class="row" style="margin:22px 4px 10px">
       <div class="section-title" style="margin:0;flex:1">笔记 ${notes.length}</div>
@@ -1506,6 +1518,7 @@ function updateProgress() {
     if (R.book.status !== 'done') R.book.progress = p;
     clearTimeout(R.saveT);
     R.saveT = setTimeout(() => saveBook(R.book), 3000);
+    updateBmBtn();
     return;
   }
   const ratio = currentRatio();
@@ -1516,6 +1529,7 @@ function updateProgress() {
   $('#rd-chno').textContent = `${R.ch + 1}/${R.chapters.length}`;
   $('#rd-mini-ch').textContent = `第 ${R.ch + 1} / ${R.chapters.length} 章`;
   R.book.pos = { ch: R.ch, ratio };
+  updateBmBtn();
   if (R.book.status !== 'done') R.book.progress = p;
   clearTimeout(R.saveT);
   R.saveT = setTimeout(() => saveBook(R.book), 3000);
@@ -1556,6 +1570,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'ArrowRight') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfPos().page + 1); else if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); }
   else if (k === 'ArrowLeft') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfPos().page - 1); else if (R.ch > 0) renderChapter(R.ch - 1, 0); }
   else if (k === 'Escape') closeReader(false);
+  else if (k === 'b' || k === 'B') $('#rd-bm').click();
 });
 // 转屏 / 分屏改变宽度后，保持阅读位置
 let lastW = window.innerWidth, resizeT;
@@ -1591,6 +1606,7 @@ async function closeReader(toDetail = false) {
   if (R.book) { R.book.lastReadAt = Date.now(); await saveBook(R.book); }
   const id = R.book?.id;
   R.book = null;
+  $('#rd-mark').hidden = true;
   if (R.isPdf) { pdfObs?.disconnect(); R.pageEls?.forEach(unrenderPdfPage); R.pdf?.destroy(); R.pdf = null; R.isPdf = false; $('#rd-content').innerHTML = ''; }
   $('#reader').hidden = true;
   $('#rd-sel').hidden = true;
@@ -1629,8 +1645,77 @@ $('#rd-toc').addEventListener('click', async () => {
     $('#toc-list').innerHTML = toc.map((t, i) => `<button class="toc-item ${i === on ? 'on' : ''}" data-page="${t.page}">${esc(t.title)}<span class="muted" style="float:right">${t.page}</span></button>`).join('');
   } else
   $('#toc-list').innerHTML = R.chapters.map((c, i) => `<button class="toc-item ${i === R.ch ? 'on' : ''}" data-i="${i}">${esc(c.title)}</button>`).join('');
+  showTocTab('toc');
   openSheet('sh-toc');
   setTimeout(() => $('#toc-list .on')?.scrollIntoView({ block: 'center' }), 280);
+});
+
+/* ---------- 书签 ---------- */
+function curPos() { return R.isPdf ? pdfPos() : { ch: R.ch, ratio: currentRatio() }; }
+const posNum = pos => R.isPdf ? (pos.page || 1) + (pos.frac || 0) : (pos.ch || 0) + (pos.ratio || 0);
+function findBookmark() {
+  const bms = R.book?.bookmarks || [];
+  if (!bms.length) return null;
+  if (R.isPdf) { const p = pdfPos().page; return bms.find(b => b.pos.page === p) || null; }
+  const max = sc.scrollHeight - sc.clientHeight;
+  const half = max > 0 ? (sc.clientHeight / max) / 2 : 1;
+  const r = currentRatio();
+  return bms.find(b => b.pos.ch === R.ch && Math.abs(b.pos.ratio - r) <= half) || null;
+}
+function updateBmBtn() {
+  const on = !!findBookmark();
+  $('#rd-bm').classList.toggle('on', on);
+  $('#rd-mark').hidden = !on;
+}
+function visibleSnippet() {
+  if (R.isPdf) return '';
+  const top = sc.scrollTop + 10;
+  for (const el of $('#rd-content').children) {
+    if (el.offsetTop + el.offsetHeight > top && el.textContent.trim()) return el.textContent.trim().replace(/\s+/g, ' ').slice(0, 60);
+  }
+  return '';
+}
+$('#rd-bm').addEventListener('click', async () => {
+  const b = R.book;
+  const ex = findBookmark();
+  b.bookmarks = (b.bookmarks || []).filter(x => x !== ex);
+  if (!ex) b.bookmarks.push({ id: uid(), pos: curPos(), label: curLabel(), snippet: visibleSnippet(), progress: b.progress, createdAt: Date.now() });
+  updateBmBtn();
+  toast(ex ? '已删除书签' : '已加书签 🔖');
+  clearTimeout(R.saveT);
+  await saveBook(b);
+});
+function renderBookmarks() {
+  const bms = (R.book.bookmarks || []).slice().sort((a, b) => posNum(a.pos) - posNum(b.pos));
+  $('#bm-list').innerHTML = bms.length ? bms.map(m => {
+    const d = new Date(m.createdAt);
+    return `<div class="bm-row">
+      <button class="bm-go" data-id="${m.id}"><b>${esc(m.label)}</b><span>${m.snippet ? esc(m.snippet) : ''}${m.snippet ? ' · ' : ''}${Math.floor((m.progress || 0) * 100)}% · ${d.getMonth() + 1}月${d.getDate()}日</span></button>
+      <button class="bm-del" data-del="${m.id}">删除</button>
+    </div>`;
+  }).join('') : '<div class="empty" style="padding:30px">还没有书签<br /><small>阅读时点右上角的书签按钮，就能记下当前位置</small></div>';
+}
+function showTocTab(t) {
+  $$('#toc-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#toc-list').hidden = t !== 'toc';
+  $('#bm-list').hidden = t !== 'bm';
+  if (t === 'bm') renderBookmarks();
+}
+$('#toc-tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) showTocTab(b.dataset.t); });
+$('#bm-list').addEventListener('click', async e => {
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    R.book.bookmarks = (R.book.bookmarks || []).filter(x => x.id !== del.dataset.del);
+    renderBookmarks(); updateBmBtn();
+    await saveBook(R.book);
+    return;
+  }
+  const go = e.target.closest('.bm-go'); if (!go) return;
+  const m = (R.book.bookmarks || []).find(x => x.id === go.dataset.id); if (!m) return;
+  closeSheet('sh-toc');
+  if (R.isPdf) goPdfPage(m.pos.page, m.pos.frac);
+  else renderChapter(m.pos.ch, m.pos.ratio);
+  $('#reader').classList.add('hide-bars');
 });
 $('#toc-list').addEventListener('click', e => {
   const b = e.target.closest('[data-i],[data-page]'); if (!b) return;
