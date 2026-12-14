@@ -399,6 +399,11 @@
       <button data-v="1">文字增强 开</button><button data-v="0">关（原图）</button>
     </div>
   </div>
+  <div class="opt-row pdf-only"><span>白边</span>
+    <div class="zooms" id="s-crop">
+      <button data-v="1">自动裁掉</button><button data-v="0">保留原样</button>
+    </div>
+  </div>
   <div class="opt-row text-only"><span>字号</span><span style="width:auto;font-size:13px">A</span><input type="range" id="s-size" min="14" max="30" step="1" /><span style="width:auto;font-size:20px">A</span></div>
   <div class="opt-row text-only"><span>行距</span><input type="range" id="s-lh" min="1.4" max="2.4" step="0.05" /></div>
   <div class="opt-row"><span>背景</span>
@@ -1404,12 +1409,20 @@ async function openReader(id) {
 
 /* ---------- PDF 阅读 ---------- */
 let pdfObs = null;
-function setupPdf(pageNo, frac) {
+async function setupPdf(pageNo, frac) {
   scannedCache.clear();
-  const n = R.pdf.numPages;
+  pageCropCache.clear();
+  const n = R.pdf.numPages, book = R.book;
   $('#rd-prev').hidden = true;
-  $('#rd-mini-top').textContent = R.book.title;
-  $('#rd-content').innerHTML = Array.from({ length: n }, (_, i) => `<div class="pdf-page" data-p="${i + 1}" style="aspect-ratio:${R.book.pageAspect || '1 / 1.414'}"></div>`).join('');
+  $('#rd-mini-top').textContent = book.title;
+  if (settings.pdfCrop !== false && !book.pdfCrop) {
+    toast('正在优化页面（只需要一次）…', 0);
+    try { book.pdfCrop = await computeCrop(R.pdf); saveBook(book); } catch (e) { console.warn(e); }
+    $('#toast').classList.remove('show');
+    if (R.book !== book) return;
+  }
+  const [aw, ah] = (book.pageAspect || '1 / 1.414').split('/').map(Number);
+  $('#rd-content').innerHTML = Array.from({ length: n }, (_, i) => `<div class="pdf-page" data-p="${i + 1}" style="aspect-ratio:${aspectFor(aw, ah, cropFor(i + 1))}"></div>`).join('');
   R.pageEls = $$('#rd-content .pdf-page');
   updateNextBtn();
   applyZoom();
@@ -1431,20 +1444,23 @@ async function renderPdfPage(el) {
   try {
     const page = await R.pdf.getPage(+el.dataset.p);
     const v1 = page.getViewport({ scale: 1 });
-    const ar = `${v1.width} / ${v1.height}`;
-    if (el.style.aspectRatio.replace(/\s/g, '') !== ar.replace(/\s/g, '')) {
+    const box = await pageCrop(page, +el.dataset.p);
+    if (el.dataset.state !== 'loading') return;
+    const cw = v1.width * (box.r - box.l), ch = v1.height * (box.b - box.t);
+    const ar = aspectFor(v1.width, v1.height, box);
+    if (Math.abs(el.offsetHeight - el.clientWidth * ch / cw) > 1) {
       // 页面比例不同：调整高度时保持当前阅读位置
       const before = el.offsetHeight, above = el.offsetTop < sc.scrollTop;
       el.style.aspectRatio = ar;
       if (above) sc.scrollTop += el.offsetHeight - before;
     }
     // 按屏幕真实像素密度渲染（iPhone 是 3 倍），但限制画布总像素，避免 iOS 内存不够
-    let scale = (el.clientWidth * Math.min(3, window.devicePixelRatio || 1)) / v1.width;
+    let scale = (el.clientWidth * Math.min(3, window.devicePixelRatio || 1)) / cw;
     const maxPx = 12e6;
-    if (v1.width * v1.height * scale * scale > maxPx) scale = Math.sqrt(maxPx / (v1.width * v1.height));
-    const vp = page.getViewport({ scale });
+    if (cw * ch * scale * scale > maxPx) scale = Math.sqrt(maxPx / (cw * ch));
+    const vp = page.getViewport({ scale, offsetX: -box.l * v1.width * scale, offsetY: -box.t * v1.height * scale });
     const c = document.createElement('canvas');
-    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    c.width = Math.floor(cw * scale); c.height = Math.floor(ch * scale);
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     ctx.imageSmoothingQuality = 'high';
@@ -1455,6 +1471,108 @@ async function renderPdfPage(el) {
     el.dataset.state = 'done';
   } catch (e) { delete el.dataset.state; }
 }
+/* ---------- 自动裁白边：抽几页找出内容范围，整本书统一裁剪（封面不裁） ---------- */
+const NO_CROP = { l: 0, t: 0, r: 1, b: 1 };
+function cropFor(p) {
+  const c = R.book?.pdfCrop;
+  if (settings.pdfCrop === false || !c || c.none || p === 1) return NO_CROP;
+  return (p % 2 ? c.odd : c.even) || c.odd || c.even || NO_CROP;
+}
+const pageCropCache = new Map();
+async function pageCrop(page, p) {
+  if (settings.pdfCrop === false || p === 1 || R.book?.pdfCrop?.none) return NO_CROP;
+  if (!pageCropCache.has(p)) {
+    let box = null;
+    try {
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 360 / v1.width });
+      const c = document.createElement('canvas');
+      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      box = padCrop(analyzeCrop(c));
+      c.width = c.height = 0;
+    } catch {}
+    pageCropCache.set(p, box || NO_CROP);
+  }
+  return pageCropCache.get(p);
+}
+const aspectFor = (w, h, box) => `${(w * (box.r - box.l)).toFixed(2)} / ${(h * (box.b - box.t)).toFixed(2)}`;
+function analyzeCrop(c) {
+  const w = c.width, h = c.height;
+  const px = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const L = new Uint8Array(w * h), hist = new Uint32Array(256);
+  for (let i = 0, k = 0; i < w * h; i++, k += 4) { const v = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) | 0; L[i] = v; hist[v]++; }
+  let acc = 0, paper = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= w * h * 0.9) { paper = v; break; } }
+  const thr = paper * 0.6;
+  const count = (skipX, skipY) => {
+    const col = new Uint32Array(w), row = new Uint32Array(h);
+    for (let y = 0; y < h; y++) { if (skipY[y]) continue; for (let x = 0; x < w; x++) if (!skipX[x] && L[y * w + x] < thr) { col[x]++; row[y]++; } }
+    return [col, row];
+  };
+  // 扫描留下的黑边（几乎整列/整行都是黑的）和它旁边的一小段，不算内容
+  const findBad = (cnt, len, other) => {
+    const bad = new Uint8Array(len), pad = Math.round(len * 0.02);
+    for (let i = 0; i < len; i++) if (cnt[i] / other >= 0.9) for (let j = Math.max(0, i - pad); j <= Math.min(len - 1, i + pad); j++) bad[j] = 1;
+    return bad;
+  };
+  const [c0, r0] = count(new Uint8Array(w), new Uint8Array(h));
+  const badX = findBad(c0, w, h), badY = findBad(r0, h, w);
+  const goodW = w - badX.reduce((a, v) => a + v, 0), goodH = h - badY.reduce((a, v) => a + v, 0);
+  const [col, row] = count(badX, badY);
+  const range = (cnt, len, other, bad) => {
+    let a = -1, b = -1;
+    for (let i = 0; i < len; i++) if (!bad[i] && cnt[i] / other > 0.01) { if (a < 0) a = i; b = i; }
+    return a < 0 ? null : [a / len, (b + 1) / len];
+  };
+  const xs = range(col, w, goodH, badX), ys = range(row, h, goodW, badY);
+  if (!xs || !ys || (xs[1] - xs[0]) * (ys[1] - ys[0]) < 0.3) return null;
+  return { l: xs[0], r: xs[1], t: ys[0], b: ys[1] };
+}
+async function computeCrop(doc) {
+  const n = doc.numPages;
+  if (n < 2) return { none: true };
+  const k = Math.min(12, n - 1), picks = new Set();
+  for (let i = 0; i < k; i++) picks.add(2 + Math.round(i * (n - 2) / Math.max(1, k - 1)));
+  const boxes = { odd: [], even: [] };
+  for (const p of picks) {
+    const page = await doc.getPage(p);
+    const v1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 360 / v1.width });
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const bx = analyzeCrop(c);
+    if (bx) boxes[p % 2 ? 'odd' : 'even'].push(bx);
+    c.width = c.height = 0;
+  }
+  // 扫描时左右页的位置常常不一样，所以单数页、双数页分开算
+  const odd = mergeCrop(boxes.odd), even = mergeCrop(boxes.even);
+  if (!odd && !even) return { none: true };
+  return { odd: odd || even, even: even || odd };
+}
+function padCrop(bx) {
+  if (!bx) return null;
+  const pad = 0.015;
+  const box = {
+    l: Math.min(0.25, Math.max(0, bx.l - pad)), t: Math.min(0.25, Math.max(0, bx.t - pad)),
+    r: Math.max(0.75, Math.min(1, bx.r + pad)), b: Math.max(0.75, Math.min(1, bx.b + pad)),
+  };
+  if (box.l < 0.02 && box.t < 0.02 && box.r > 0.98 && box.b > 0.98) return null;
+  for (const k2 in box) box[k2] = +box[k2].toFixed(4);
+  return box;
+}
+// 整本书的典型裁剪（取中位数），只用来预先排版；每一页显示前会单独再算
+function mergeCrop(boxes) {
+  if (!boxes.length) return null;
+  const med = k => { const v = boxes.map(b => b[k]).sort((a, b) => a - b); return v[(v.length - 1) >> 1]; };
+  return padCrop({ l: med('l'), t: med('t'), r: med('r'), b: med('b') });
+}
+
 /* ---------- 扫描版 PDF 的文字增强：锐化笔画、让纸色更干净 ---------- */
 const scannedCache = new Map();
 async function isScannedPage(page) {
@@ -1512,16 +1630,18 @@ function unrenderPdfPage(el) {
   delete el.dataset.state;
 }
 function rerenderPdf() { R.pageEls.forEach(unrenderPdfPage); observePdf(); }
+// 页面顶部留出标题栏的高度，跳到某页时不会被挡住
+const PDF_TOP = 40;
 function pdfPos() {
-  const els = R.pageEls, y = sc.scrollTop + 1;
+  const els = R.pageEls, y = sc.scrollTop + PDF_TOP;
   let lo = 0, hi = els.length - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (els[mid].offsetTop <= y) lo = mid; else hi = mid - 1; }
   const el = els[lo];
-  return { page: lo + 1, frac: clamp((sc.scrollTop - el.offsetTop) / Math.max(1, el.offsetHeight), 0, 1) };
+  return { page: lo + 1, frac: clamp((y - el.offsetTop) / Math.max(1, el.offsetHeight), 0, 1) };
 }
 function goPdfPage(p, frac = 0) {
   const el = R.pageEls[clamp(p, 1, R.pageEls.length) - 1];
-  sc.scrollTop = el.offsetTop + frac * el.offsetHeight;
+  sc.scrollTop = el.offsetTop + frac * el.offsetHeight - PDF_TOP;
   updateProgress();
 }
 function applyZoom() {
@@ -1530,7 +1650,15 @@ function applyZoom() {
   $('#reader').classList.toggle('zoomed', z > 1);
   $$('#s-zoom button').forEach(b => b.classList.toggle('on', +b.dataset.v === z));
   $$('#s-enh button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === (settings.pdfEnhance !== false)));
+  $$('#s-crop button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === (settings.pdfCrop !== false)));
 }
+$('#s-crop').addEventListener('click', async e => {
+  const b = e.target.closest('[data-v]'); if (!b || !R.isPdf) return;
+  const pos = pdfPos();
+  settings.pdfCrop = b.dataset.v === '1'; saveSettings(); applyZoom();
+  pdfObs?.disconnect(); R.pageEls.forEach(unrenderPdfPage);
+  await setupPdf(pos.page, pos.frac);
+});
 $('#s-enh').addEventListener('click', e => {
   const b = e.target.closest('[data-v]'); if (!b || !R.isPdf) return;
   settings.pdfEnhance = b.dataset.v === '1'; saveSettings(); applyZoom(); rerenderPdf();
