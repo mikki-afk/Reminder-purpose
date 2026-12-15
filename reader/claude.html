@@ -78,6 +78,14 @@
   .chips::-webkit-scrollbar { display: none; }
   .book { position: relative; }
   .book.stack .cover { margin: 8px 8px 0 0; box-shadow: 4px -4px 0 -1px var(--card), 4px -4px 0 0 var(--line), 8px -8px 0 -1px var(--card), 8px -8px 0 0 var(--line); }
+  .folder { aspect-ratio: 2/3; width: 100%; position: relative; border-radius: 14px; padding: 9% 8% 8%; margin-top: 0;
+    background: color-mix(in srgb, var(--accent) 16%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 7%; align-content: center; }
+  .folder::before { content: ""; position: absolute; left: 12%; top: -5px; width: 38%; height: 9px; border-radius: 6px 6px 0 0;
+    background: color-mix(in srgb, var(--accent) 34%, var(--card)); }
+  .folder .cover { aspect-ratio: auto; height: 100%; border-radius: 4px; box-shadow: 0 1px 4px rgba(40,25,10,.22); margin: 0; }
+  .folder .cover .gen { padding: 8%; } .folder .cover .gen span { font-size: 8px; -webkit-line-clamp: 3; } .folder .cover .gen small, .folder .cover .badge { display: none; }
+  .folder .more { display: grid; place-items: center; border-radius: 4px; background: rgba(128,128,128,.18); color: var(--sub); font-size: 12px; font-weight: 700; }
   .book .unsync { position: absolute; left: 4px; top: 4px; z-index: 1; background: rgba(0,0,0,.6); color: #fff; font-size: 9px; font-style: normal; padding: 2px 5px; border-radius: 4px; }
   .book .tick { position: absolute; right: 6px; top: 6px; z-index: 1; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.25); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   .book.sel .tick { background: var(--accent); }
@@ -1442,10 +1450,11 @@ async function renderLibrary() {
       seen.add(g);
       const members = list.filter(x => x.tags[0] === g);
       if (members.length > 1) {
-        const top = members.slice().sort(SORTS.title.cmp)[0], reading = members.filter(x => x.status === 'reading').length;
+        const ms = members.slice().sort(SORTS.title.cmp), reading = members.filter(x => x.status === 'reading').length;
+        const minis = ms.length > 4 ? ms.slice(0, 3).map(coverHTML).join('') + `<div class="more">+${ms.length - 3}</div>` : ms.map(coverHTML).join('');
         tiles.push(`
-    <button class="book stack" data-folder="${esc(g)}">
-      ${coverHTML(top)}
+    <button class="book" data-folder="${esc(g)}">
+      <div class="folder">${minis}</div>
       <div class="t">${esc(g)}</div>
       <div class="tg">${members.length} 本${reading ? ` · <span class="st reading">在读 ${reading}</span>` : ''}</div>
     </button>`);
