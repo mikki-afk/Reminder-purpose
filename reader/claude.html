@@ -705,27 +705,63 @@ function dataURLtoBlob(u) {
   return new Blob([a], { type: h.match(/data:([^;]+)/)?.[1] || 'image/jpeg' });
 }
 async function saveContent(book, chapters, pdf, images) {
-  try { await LocalDB.put('contents', pdf ? { id: book.id, pdf } : images ? { id: book.id, images } : { id: book.id, chapters }); } catch {}
+  const content = pdf ? { id: book.id, pdf } : images ? { id: book.id, images } : { id: book.id, chapters };
+  try { await LocalDB.put('contents', content); } catch {}
   if (cloud && assetsNS) {
-    try {
-      const blob = pdf ? new Blob([pdf], { type: 'application/pdf' })
-        : images ? new Blob([JSON.stringify({ images: images.map(im => ({ type: im.type, b64: u8ToB64(new Uint8Array(im.data)) })) })], { type: 'application/json' })
-        : new Blob([JSON.stringify({ chapters })], { type: 'application/json' });
-      const r = await assetsNS.upload(blob);
-      book.contentAsset = r.id;
-    } catch (e) { console.warn(e); toast('这本书只保存在本机，没能同步到另一台设备', 4000); }
+    if (!(await uploadContent(book, content))) toast('这本书只保存在本机，没能同步到另一台设备', 4000);
     if (book.cover && book.cover.startsWith('data:')) {
       try { const r = await assetsNS.upload(dataURLtoBlob(book.cover)); book.coverAsset = r.id; book.cover = '/_blob/' + r.id; } catch {}
     }
   }
 }
+// 云端单个文件最大 32MB：大文件切成几段分别上传，打开时再拼回来
+const PART = 22 * 1024 * 1024;  // 每段转成文本后约 29MB
+async function uploadContent(book, content) {
+  const blob = content.pdf ? new Blob([content.pdf], { type: 'application/pdf' })
+    : content.images ? new Blob([JSON.stringify({ images: content.images.map(im => ({ type: im.type, b64: u8ToB64(new Uint8Array(im.data)) })) })], { type: 'application/json' })
+    : new Blob([JSON.stringify({ chapters: content.chapters })], { type: 'application/json' });
+  const ids = [];
+  try {
+    if (blob.size <= PART) ids.push((await assetsNS.upload(blob)).id);
+    else for (let at = 0; at < blob.size; at += PART)
+      ids.push((await assetsNS.upload(new Blob([u8ToB64(new Uint8Array(await blob.slice(at, at + PART).arrayBuffer()))], { type: 'text/plain' }))).id);
+  } catch (e) {
+    console.warn(e);
+    for (const id of ids) assetsNS.delete(id).catch(() => {});
+    return false;
+  }
+  if (ids.length === 1) { book.contentAsset = ids[0]; delete book.contentParts; }
+  else { book.contentParts = ids; delete book.contentAsset; }
+  return true;
+}
+// 之前没能上传到云端的书（比如文件太大），在导入它的设备上补传
+async function repairUploads() {
+  if (!cloud || !assetsNS) return;
+  let fixed = 0;
+  for (const b of S.books.filter(b => b.type === 'file' && !b.contentAsset && !b.contentParts)) {
+    let c = null;
+    try { c = await LocalDB.get('contents', b.id); } catch {}
+    if (!c) continue;
+    toast(`正在把《${b.title}》同步到云端…`, 0);
+    if (await uploadContent(b, c)) { await saveBook(b); fixed++; }
+  }
+  if (fixed) toast(`已把 ${fixed} 本书同步到云端，另一台设备也能打开了`, 3500);
+  else $('#toast').classList.remove('show');
+}
 async function loadContent(book) {
   try { const c = await LocalDB.get('contents', book.id); if (c) return c; } catch {}
-  if (!book.contentAsset) return null;
+  const parts = book.contentParts || (book.contentAsset ? [book.contentAsset] : []);
+  if (!parts.length) return null;
   toast('第一次在这台设备打开，正在下载…', 0);
-  const res = await fetch('/_blob/' + book.contentAsset);
-  if (!res.ok) throw new Error('下载失败');
-  let c = book.format === 'pdf' ? { pdf: await res.arrayBuffer() } : await res.json();
+  const bufs = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (parts.length > 1) toast(`第一次在这台设备打开，正在下载… ${i + 1} / ${parts.length}`, 0);
+    const res = await fetch('/_blob/' + parts[i]);
+    if (!res.ok) throw new Error('下载失败');
+    bufs.push(book.contentParts ? b64ToU8(await res.text()) : await res.arrayBuffer());
+  }
+  const whole = bufs.length === 1 ? bufs[0] : await new Blob(bufs).arrayBuffer();
+  let c = book.format === 'pdf' ? { pdf: whole } : JSON.parse(new TextDecoder().decode(whole));
   if (book.format === 'images') c = { images: c.images.map(im => ({ type: im.type, data: b64ToU8(im.b64).buffer })) };
   c.id = book.id;
   try { await LocalDB.put('contents', c); } catch {}
@@ -1463,7 +1499,7 @@ async function deleteBook(b) {
   const notes = (await DB.all('notes')).filter(n => n.bookId === b.id);
   await DB.del('books', b.id);
   try { await LocalDB.del('contents', b.id); } catch {}
-  for (const a of [b.contentAsset, b.coverAsset, b.ocrAsset]) if (a && assetsNS) assetsNS.delete(a).catch(() => {});
+  for (const a of [b.contentAsset, b.coverAsset, b.ocrAsset, ...(b.contentParts || [])]) if (a && assetsNS) assetsNS.delete(a).catch(() => {});
   try { await LocalDB.del('contents', 'ocr:' + b.id); } catch {}
   for (const n of notes) await DB.del('notes', n.id);
   S.books = S.books.filter(x => x.id !== b.id);
@@ -3132,10 +3168,11 @@ document.addEventListener('visibilitychange', () => {
   if (first && first !== 'timeout') cloud = first;
   S.books = await DB.all('books');
   goTab('library');
+  setTimeout(repairUploads, 3000);
   if (first === 'timeout') {
     toast('暂时连不上同步，先显示本机数据', 3000);
     const late = await pending;
-    if (late) { cloud = late; S.books = await DB.all('books'); goTab(S.tab); toast('已连上同步'); }
+    if (late) { cloud = late; S.books = await DB.all('books'); goTab(S.tab); toast('已连上同步'); setTimeout(repairUploads, 3000); }
   }
 })();
 </script>
