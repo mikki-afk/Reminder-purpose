@@ -87,6 +87,7 @@
   .chip.tag { box-shadow: none; border: 1px solid var(--line, rgba(128,128,128,.3)); background: transparent; }
   .chip.tag.on { background: var(--accent); color: #fff; border-color: var(--accent); }
   .chips i.sep { flex: none; width: 1px; margin: 6px 2px; background: rgba(128,128,128,.35); }
+  .book .tg .st.reading { color: var(--accent); font-weight: 600; }
   .book .tg { font-size: 11px; color: var(--sub); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #grp-list .action.on b::after { content: ' ✓'; }
   #group-head b { flex: 1; font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1409,7 +1410,7 @@ async function renderLibrary() {
       ${S.sel ? '<i class="tick"></i>' : ''}${unsynced(b) ? '<em class="unsync">未同步</em>' : ''}
       ${coverHTML(b)}
       <div class="t">${esc(b.title)}</div>
-      ${b.tags.length ? `<div class="tg">${esc(b.tags.join(' · '))}</div>` : ''}
+      <div class="tg"><span class="st ${b.status}">${b.status === 'done' ? '读完' : '在读' + (progressOf(b) > 0 ? ' ' + pctText(b) : '')}</span>${b.tags.length ? ' · ' + esc(b.tags.join(' · ')) : ''}</div>
       <div class="bar"><i style="width:${progressOf(b) * 100}%"></i></div>
     </button>`;
   $('#grid').innerHTML = list.map(tile).join('');
