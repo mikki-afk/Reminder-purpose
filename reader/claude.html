@@ -458,7 +458,7 @@
   <label class="field"><span>作者</span><input id="f-author" placeholder="可选" /></label>
   <label class="field" id="f-pages-wrap"><span>总页数</span><input id="f-pages" type="number" inputmode="numeric" placeholder="可选，用来算进度" /></label>
   <label class="field" id="f-status-wrap"><span>状态</span>
-    <select id="f-status"><option value="reading">在读</option><option value="done">读完</option></select>
+    <select id="f-status"><option value="new">还没开始</option><option value="reading">在读</option><option value="done">读完</option></select>
   </label>
   <button class="btn" id="f-save">保存</button>
 </div></div>
@@ -714,7 +714,7 @@ const DB = {
   async all(s) {
     let l; if (cloud && s in KEYF) l = [...cloud.cache[s].values()].map(copy); else try { l = await LocalDB.all(s); } catch { l = []; }
     if (s === 'books') for (const b of l) {
-      if (b.status !== 'done') b.status = 'reading';
+      if (b.status !== 'done') b.status = b.startedAt ? 'reading' : 'new'; // new = 还没翻开，不显示状态
       if (!Array.isArray(b.tags)) b.tags = b.group ? [b.group] : [];
       delete b.group;
     } // legacy 'want' status folds into reading
@@ -861,7 +861,7 @@ const saveSettings = () => { settings._at = Date.now(); try { localStorage.setIt
 function newBook(fields) {
   return Object.assign({
     id: uid(), title: '未命名', author: '', type: 'paper', format: null, cover: null,
-    color: COLORS[Math.floor(Math.random() * COLORS.length)], status: 'reading',
+    color: COLORS[Math.floor(Math.random() * COLORS.length)], status: 'new',
     addedAt: Date.now(), startedAt: null, finishedAt: null, lastReadAt: null,
     progress: 0, pos: { ch: 0, ratio: 0 }, chapterCount: 0, totalPages: 0, currentPage: 0,
     rating: 0, seconds: 0, missing: false, tags: [],
@@ -875,6 +875,7 @@ async function saveBook(b) {
 function setStatus(b, st) {
   b.status = st;
   if (st === 'reading' && !b.startedAt) b.startedAt = Date.now();
+  if (st === 'new') b.startedAt = null;
   if (st === 'done') { b.finishedAt = b.finishedAt || Date.now(); if (!b.startedAt) b.startedAt = b.finishedAt; }
   else b.finishedAt = null;
 }
@@ -1269,7 +1270,7 @@ async function importZip(file, buf, hash) {
       if (bytes) images.push({ type: IMG_EXT[extOf(imgs[i])], data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
     }
     const first = await decodeImage(images[0].data, images[0].type);
-    const book = newBook({ type: 'file', format: 'images', title: file.name.replace(/\.[^.]+$/, '').trim(), status: 'reading', fileHash: hash });
+    const book = newBook({ type: 'file', format: 'images', title: file.name.replace(/\.[^.]+$/, '').trim(), status: 'new', fileHash: hash });
     book.pageCount = images.length;
     const old = findDup(hash, 'images', book.title, images.length);
     if (old) { toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
@@ -1299,7 +1300,7 @@ async function importFile(file, inZip = false, group = '') {
     let parsed, format;
     if (ext === 'pdf' || file.type === 'application/pdf') {
       const p = await parsePdf(buf, file.name);
-      const book = newBook({ type: 'file', format: 'pdf', title: p.title, author: p.author, cover: p.cover, status: 'reading', fileHash: hash });
+      const book = newBook({ type: 'file', format: 'pdf', title: p.title, author: p.author, cover: p.cover, status: 'new', fileHash: hash });
       book.pageCount = p.pageCount;
       if (p.scanned) book.scanned = true;
       if (group) book.tags = [group];
@@ -1317,7 +1318,7 @@ async function importFile(file, inZip = false, group = '') {
 
     const old = findDup(hash, format, parsed.title, parsed.chapters.length);
     if (old) { if (!inZip) toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
-    const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'reading', fileHash: hash });
+    const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'new', fileHash: hash });
     if (group) book.tags = [group];
     book.chapterCount = parsed.chapters.length;
     await saveContent(book, parsed.chapters);
@@ -1410,7 +1411,7 @@ async function renderLibrary() {
       ${S.sel ? '<i class="tick"></i>' : ''}${unsynced(b) ? '<em class="unsync">未同步</em>' : ''}
       ${coverHTML(b)}
       <div class="t">${esc(b.title)}</div>
-      <div class="tg"><span class="st ${b.status}">${b.status === 'done' ? '读完' : '在读' + (progressOf(b) > 0 ? ' ' + pctText(b) : '')}</span>${b.tags.length ? ' · ' + esc(b.tags.join(' · ')) : ''}</div>
+      ${b.status !== 'new' || b.tags.length ? `<div class="tg">${[b.status === 'new' ? '' : `<span class="st ${b.status}">${b.status === 'done' ? '读完' : '在读' + (progressOf(b) > 0 ? ' ' + pctText(b) : '')}</span>`, esc(b.tags.join(' · '))].filter(Boolean).join(' · ')}</div>` : ''}
       <div class="bar"><i style="width:${progressOf(b) * 100}%"></i></div>
     </button>`;
   $('#grid').innerHTML = list.map(tile).join('');
@@ -1428,7 +1429,7 @@ $('#chips').addEventListener('click', e => {
 /* ---------- 书架排序 ---------- */
 const zhCmp = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' }).compare;
 const recentOf = b => b.lastReadAt || b.addedAt || 0;
-const STATUS_ORDER = { reading: 0, done: 1 };
+const STATUS_ORDER = { reading: 0, new: 1, done: 2 };
 const SORTS = {
   default: { name: '默认（在读的排前面）', short: '默认', cmp: (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || recentOf(b) - recentOf(a) },
   read: { name: '最近读过', short: '最近读过', cmp: (a, b) => recentOf(b) - recentOf(a) },
@@ -1503,7 +1504,7 @@ function openBookForm(book) {
   $('#f-title').value = book?.title || '';
   $('#f-author').value = book?.author || '';
   $('#f-pages').value = book?.totalPages || '';
-  $('#f-status').value = book?.status || 'reading';
+  $('#f-status').value = book?.status || 'new';
   $('#f-pages-wrap').hidden = book && book.type === 'file';
   $('#f-status-wrap').hidden = !!book;
   openSheet('sh-book');
@@ -1512,7 +1513,7 @@ function openBookForm(book) {
 $('#f-save').addEventListener('click', async () => {
   const title = $('#f-title').value.trim();
   if (!title) { toast('请填写书名'); return; }
-  const b = editingBook || newBook({ type: 'paper', status: 'reading' });
+  const b = editingBook || newBook({ type: 'paper' });
   b.title = title;
   b.author = $('#f-author').value.trim();
   if (b.type === 'paper') {
