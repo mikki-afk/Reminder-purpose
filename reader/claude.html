@@ -259,6 +259,9 @@
   .find-res small { display: block; color: var(--sub); font-size: 12px; margin-bottom: 2px; }
   .find-res mark, #rd-content mark.find-hit { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
   .find-res.on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  #ocr-box { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 4px 0 8px; }
+  #ocr-msg { font-size: 13px; line-height: 1.7; color: var(--sub); white-space: pre-wrap; }
+  #ocr-btn { margin-top: 10px; padding: 9px 16px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; }
   #find-info { color: var(--sub); font-size: 13px; padding: 6px 2px; }
   .toc-item.on { color: var(--accent); font-weight: 700; }
   .opt-row { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
@@ -504,6 +507,7 @@
 <div class="sheet-wrap" id="sh-find"><div class="sheet"><div class="grip"></div>
   <h3>书内搜索</h3>
   <input class="search" id="find-q" type="search" placeholder="输入要找的字词" enterkeyhint="search" style="background:var(--bg);box-shadow:none;border:1px solid var(--line)" />
+  <div id="ocr-box" hidden><div id="ocr-msg"></div><button id="ocr-btn">✦ 开始识别</button></div>
   <div id="find-info"></div>
   <div id="find-list"></div>
 </div></div>
@@ -1459,7 +1463,8 @@ async function deleteBook(b) {
   const notes = (await DB.all('notes')).filter(n => n.bookId === b.id);
   await DB.del('books', b.id);
   try { await LocalDB.del('contents', b.id); } catch {}
-  for (const a of [b.contentAsset, b.coverAsset]) if (a && assetsNS) assetsNS.delete(a).catch(() => {});
+  for (const a of [b.contentAsset, b.coverAsset, b.ocrAsset]) if (a && assetsNS) assetsNS.delete(a).catch(() => {});
+  try { await LocalDB.del('contents', 'ocr:' + b.id); } catch {}
   for (const n of notes) await DB.del('notes', n.id);
   S.books = S.books.filter(x => x.id !== b.id);
   delete AI.chats[b.id];
@@ -1673,6 +1678,7 @@ async function openReader(id) {
   R.book = book;
   R.isPdf = book.format === 'pdf' || book.format === 'images';
   if (R.isPdf) {
+    R.scanned = null; R.ocr = null;
     try { R.pdf = book.format === 'images' ? imageDoc(content.images) : await openPdfDoc(content.pdf); }
     catch (e) { R.book = null; R.isPdf = false; await ask('没能打开这个 PDF：' + (e.message || e), true); return; }
   } else {
@@ -1694,7 +1700,7 @@ async function openReader(id) {
   $('#reader').hidden = false;
   $('#reader').classList.add('hide-bars');
   document.body.style.overflow = 'hidden';
-  if (R.isPdf) setupPdf(book.pos?.page || 1, book.pos?.frac || 0);
+  if (R.isPdf) { setupPdf(book.pos?.page || 1, book.pos?.frac || 0); loadOcr(book).then(o => { if (R.book === book) R.ocr = o; }); }
   else renderChapter(book.pos?.ch || 0, book.pos?.ratio || 0);
   startTimer();
   requestWake();
@@ -2394,6 +2400,9 @@ function blocksOf(root) {
 }
 function chapterBlocks(i) { const t = document.createElement('template'); t.innerHTML = chapterHTML(i); return blocksOf(t.content); }
 async function pageText(p) {
+  return (await pageLayerText(p)) || R.ocr?.pages[p] || '';
+}
+async function pageLayerText(p) {
   try {
     const tc = await (await R.pdf.getPage(p)).getTextContent();
     return tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+/g, ' ').trim();
@@ -2430,7 +2439,7 @@ async function readingContext(bookId, full) {
   const pages = full ? [p - 2, p - 1, p, p + 1, p + 2] : [p, p + 1];
   for (const q of pages) if (q >= 1 && q <= n) { const t = await pageText(q); if (t) ctx.text += `[第 ${q} 页]\n${t}\n`; }
   ctx.text = ctx.text.slice(0, 30000);
-  if (!ctx.text && sampleImages) ctx.image = await pageImage(p);
+  if (sampleImages && !(await pageLayerText(p))) ctx.image = await pageImage(p);
   return ctx;
 }
 function aiRules(ctx) {
@@ -2696,7 +2705,7 @@ function* chapterLines(ch, i) {
 async function* pdfLines(p) {
   for (; p <= R.pdf.numPages; p++) {
     const t = await pageText(p);
-    if (!t) { yield { scanned: p }; return; }
+    if (!t) { if (R.ocr && p in R.ocr.pages) continue; yield { scanned: p }; return; }
     let k = 0;
     for (const para of t.replace(/([。！？.!?])\n/g, '$1\n\n').split(/\n{2,}/)) for (const s of splitLong(para.replace(/\n/g, ' ').trim())) if (s) yield { id: `p${p}.${k++}`, text: s, page: p };
   }
@@ -2754,7 +2763,7 @@ function stopListen(silent) {
 function finishListen() {
   const scanned = L.scanned, src = L.src;
   stopListen();
-  if (scanned) toast(`第 ${scanned} 页是扫描图片，没有文字可读。${sampleNS && sampleImages ? '可以点「问 Claude」让它讲讲这一页。' : ''}`, 4000);
+  if (scanned) toast(`第 ${scanned} 页是扫描图片，没有文字可读。${sampleNS && sampleImages ? '可以在 🔍 搜索里让 Claude 先识别文字，或点「问 Claude」讲讲这一页。' : ''}`, 4500);
   else if (src === 'book') toast('读完啦');
 }
 function listenError(code) {
@@ -2915,10 +2924,11 @@ async function runFind() {
         F.res.push({ page: p, label: `第 ${p} 页`, html: snippetHTML(t, at, q.length) });
       if (p % 10 === 0) $('#find-info').textContent = `正在搜索… ${p} / ${R.pdf.numPages} 页`;
     }
-    if (!anyText) { $('#find-info').textContent = '这本书是扫描的图片，里面没有文字，没法搜索。可以试试「问 Claude」。'; $('#find-list').innerHTML = ''; return; }
+    if (!anyText) { $('#find-info').textContent = ''; $('#find-list').innerHTML = ''; updateOcrUI(); return; }
   }
   if (tok !== F.token) return;
   renderFind();
+  if (R.isPdf) updateOcrUI();
 }
 function renderFind() {
   $('#find-info').textContent = F.res.length ? `找到 ${F.res.length >= 300 ? '300+' : F.res.length} 处` : `没有找到「${F.q}」`;
@@ -2964,7 +2974,9 @@ function goFind(n) {
 function openFind() {
   if (F.bookId !== R.book.id) { F.q = ''; F.res = []; F.cur = -1; $('#find-q').value = ''; $('#find-info').textContent = ''; $('#find-list').innerHTML = ''; }
   else renderFind();
-  if (!F.q) $('#find-info').textContent = R.isPdf ? '搜索 PDF 里的文字（扫描版 PDF 搜不了）' : '';
+  if (!F.q) $('#find-info').textContent = '';
+  $('#ocr-box').hidden = true;
+  updateOcrUI();
   openSheet('sh-find');
   setTimeout(() => { $('#find-q').focus(); $('#find-list .on')?.scrollIntoView({ block: 'center' }); }, 300);
 }
@@ -2972,6 +2984,131 @@ $('#rd-find').addEventListener('click', openFind);
 document.addEventListener('keydown', e => {
   if (!R.book || $('#reader').hidden || $('.sheet-wrap.open')) return;
   if ((e.key === 'f' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !/INPUT|TEXTAREA/.test(e.target.tagName))) { e.preventDefault(); openFind(); }
+});
+
+
+/* =========================================================
+   扫描版：让 Claude 识别每页文字（识别一次，搜索 / 听书 / 问答都能用）
+   ========================================================= */
+const O = { running: false, ctl: null, status: '', bookId: null };
+const ocrCount = o => o ? Object.keys(o.pages).length : 0;
+async function loadOcr(book) {
+  let local = null;
+  try { local = await LocalDB.get('contents', 'ocr:' + book.id); } catch {}
+  if (book.ocrAsset && (book.ocrCount || 0) > ocrCount(local)) {
+    try {
+      const res = await fetch('/_blob/' + book.ocrAsset);
+      if (res.ok) {
+        const remote = await res.json();
+        local = { id: 'ocr:' + book.id, pages: Object.assign({}, local?.pages, remote.pages) };
+        try { await LocalDB.put('contents', local); } catch {}
+      }
+    } catch {}
+  }
+  return local;
+}
+async function saveOcr(book, upload) {
+  const o = R.book === book ? R.ocr : null; if (!o) return;
+  try { await LocalDB.put('contents', o); } catch {}
+  if (!upload || !cloud || !assetsNS) return;
+  try {
+    const r = await assetsNS.upload(new Blob([JSON.stringify({ pages: o.pages })], { type: 'application/json' }));
+    const old = book.ocrAsset;
+    book.ocrAsset = r.id; book.ocrCount = ocrCount(o);
+    await saveBook(book);
+    if (old) assetsNS.delete(old).catch(() => {});
+  } catch (e) { console.warn(e); }
+}
+async function isScannedBook() {
+  if (!R.isPdf) return false;
+  if (R.book.format === 'images') return true;
+  if (R.scanned == null) {
+    const n = R.pdf.numPages, probe = [...new Set([1, Math.ceil(n / 2), pdfPos().page])];
+    let any = false;
+    for (const p of probe) if (await pageLayerText(p)) { any = true; break; }
+    R.scanned = !any;
+  }
+  return R.scanned;
+}
+async function renderPageBlob(p) {
+  const page = await R.pdf.getPage(p), v = page.getViewport({ scale: 1 });
+  const scale = Math.min(3, 1500 / Math.max(v.width, v.height));
+  const vp = page.getViewport({ scale });
+  const c = document.createElement('canvas');
+  c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+  c.width = c.height = 0;
+  return blob;
+}
+async function runOcr() {
+  if (O.running || !sampleNS || !sampleImages || !R.book) return;
+  const book = R.book, n = R.pdf.numPages;
+  R.ocr ||= { id: 'ocr:' + book.id, pages: {} };
+  const todo = [];
+  const start = pdfPos().page;  // 从正在看的这页开始，再绕回前面
+  for (let k = 0; k < n; k++) { const p = (start - 1 + k) % n + 1; if (!(p in R.ocr.pages)) todo.push(p); }
+  if (!todo.length) return;
+  const lim = await sampleNS.limits().catch(() => null);
+  const per = clamp(lim?.images?.maxCount || 1, 1, 4);
+  O.running = true; O.bookId = book.id; O.ctl = new AbortController();
+  let msg = '', fails = 0, sinceUpload = 0;
+  try {
+    for (let i = 0; i < todo.length; i += per) {
+      if (R.book !== book || O.ctl.signal.aborted) break;
+      const batch = todo.slice(i, i + per);
+      O.status = `正在识别第 ${batch.join('、')} 页…`; updateOcrUI();
+      const imgs = [];
+      for (const p of batch) imgs.push(await renderPageBlob(p));
+      if (R.book !== book || O.ctl.signal.aborted) break;
+      const prompt = `这${batch.length > 1 ? `${batch.length} 张图片依次` : '张图片'}是一本扫描书《${book.title}》的第 ${batch.join('、')} 页。\n请逐页识别图片里能看到的全部文字：正文、对话气泡、旁白、标题、页眉页脚都要，按正常阅读顺序排列；竖排文字按竖排的阅读顺序。只要原文，不要解释、不要翻译、不要描述画面。认不清的字用 □ 代替。\n只回复一个 JSON 字符串数组，每页一个字符串，顺序和图片一致，共 ${batch.length} 个；某页没有文字就给 ""。例如：["第一页的文字", "第二页的文字"]`;
+      let out;
+      try { out = await sampleNS.json(prompt, { images: imgs, modelTier: 'quick', signal: O.ctl.signal, cache: false }); }
+      catch (e) { if (e?.code === 'invalid_json' && ++fails < 3) continue; throw e; }
+      if (!Array.isArray(out)) { if (++fails < 3) continue; throw { code: 'invalid_json' }; }
+      fails = 0;
+      batch.forEach((p, k) => { R.ocr.pages[p] = String(out[k] ?? '').trim(); });
+      F.bookId = null; // 识别出新文字后，下次搜索重新搜
+      await saveOcr(book, ++sinceUpload % 10 === 0);
+    }
+  } catch (e) {
+    const code = e?.code || 'upstream_error';
+    if (code !== 'cancelled') msg = AI_ERR[code] || '识别时连接出了点问题，可以稍后点「继续识别」。';
+    if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed', 'images_unavailable'].includes(code)) { sampleImages = false; }
+  }
+  O.running = false; O.status = msg;
+  await saveOcr(book, true);
+  updateOcrUI();
+  if (R.book === book && !$('#sh-find').classList.contains('open')) {
+    toast(msg || (ocrCount(R.ocr) >= n ? '全书文字识别好了，现在可以搜索了' : `已识别 ${ocrCount(R.ocr)} / ${n} 页`), 3500);
+  }
+}
+async function updateOcrUI() {
+  const box = $('#ocr-box');
+  if (!R.book || !(await isScannedBook())) { box.hidden = true; return; }
+  box.hidden = false;
+  const n = R.pdf.numPages, done = ocrCount(R.ocr), btn = $('#ocr-btn');
+  const can = sampleNS && sampleImages;
+  btn.hidden = !can || done >= n;
+  if (O.running && O.bookId === R.book.id) {
+    $('#ocr-msg').textContent = `${O.status}\n已识别 ${done} / ${n} 页。可以先关掉这个面板接着读，识别会在后台继续。`;
+    btn.textContent = '暂停识别'; btn.hidden = false;
+    return;
+  }
+  btn.textContent = done ? '✦ 继续识别' : '✦ 开始识别';
+  if (done >= n) $('#ocr-msg').textContent = `全书 ${n} 页的文字都识别好了 ✓\n（识别的文字可能有少量错字）`;
+  else if (!can) $('#ocr-msg').textContent = `这是扫描版，页面是图片，里面没有文字。${done ? `已识别 ${done} / ${n} 页。` : ''}\n在 Claude App 或网页里打开时，可以让 Claude 把文字识别出来再搜。`;
+  else $('#ocr-msg').textContent = (O.status ? O.status + '\n' : '') + (done
+    ? `已识别 ${done} / ${n} 页，还有 ${n - done} 页没识别（没识别的页搜不到）。`
+    : `这是扫描版，页面是图片，里面没有文字。\n可以让 Claude 把每页的文字识别出来（共 ${n} 页，大约要几分钟，会用掉你一些 Claude 额度）。识别一次以后，搜索、听书都能用，另一台设备也会同步。`);
+}
+$('#ocr-btn').addEventListener('click', () => {
+  if (O.running) { O.ctl?.abort(); return; }
+  O.status = '';
+  runOcr();
+  setTimeout(updateOcrUI, 50);
 });
 
 /* ---------- 阅读时屏幕常亮 ---------- */
