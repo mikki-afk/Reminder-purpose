@@ -272,6 +272,8 @@
   .zooms button.on { border-color: var(--accent); }
   /* 书签 */
   #rd-bm svg, #rd-find svg, #rd-listen svg { width: 22px; height: 22px; }
+  .night-btn { font-size: 20px; }
+  #rd-top .icon-btn { width: 38px; }
   #rd-bm.on svg { fill: var(--accent); stroke: var(--accent); }
   #rd-mark { position: absolute; top: 0; right: 18px; z-index: 1; width: 16px; height: 30px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); pointer-events: none; transition: opacity .2s; }
   .bm-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
@@ -354,7 +356,8 @@
 <!-- ================= 书架 ================= -->
 <section id="v-library" class="view">
   <header class="top">
-    <h1>书架</h1>
+    <h1 style="flex:1">书架</h1>
+    <button class="icon-btn night-btn" aria-label="切换白天 / 黑夜"></button>
     <button class="ring" id="goal-ring" aria-label="今日阅读"></button>
   </header>
   <div id="continue"></div>
@@ -422,6 +425,7 @@
     <div class="title" id="rd-title"></div>
     <button class="icon-btn" id="rd-find" aria-label="书内搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
     <button class="icon-btn listen-only" id="rd-listen" aria-label="听书"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg></button>
+    <button class="icon-btn night-btn" aria-label="切换白天 / 黑夜"></button>
     <button class="icon-btn" id="rd-bm" aria-label="书签"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
     <button class="icon-btn" id="rd-info" aria-label="书籍详情" style="font-size:18px">ⓘ</button>
   </header>
@@ -2444,6 +2448,26 @@ $('#toc-list').addEventListener('click', e => {
 
 /* ---------- 字体与背景 ---------- */
 $('#rd-set').addEventListener('click', () => openSheet('sh-set'));
+/* ---------- 白天 / 黑夜 ---------- */
+const sysDark = matchMedia('(prefers-color-scheme: dark)');
+const isNight = () => settings.appTheme ? settings.appTheme === 'dark' : sysDark.matches;
+function applyNight() {
+  if (settings.appTheme) document.documentElement.dataset.theme = settings.appTheme;
+  else delete document.documentElement.dataset.theme;
+  $$('.night-btn').forEach(b => b.textContent = isNight() ? '☀' : '☾');
+}
+function toggleNight() {
+  const night = !isNight();
+  settings.appTheme = night ? 'dark' : 'light';
+  if (night) { if (settings.theme !== 'dark') settings.dayTheme = settings.theme; settings.theme = 'dark'; }
+  else if (settings.theme === 'dark') settings.theme = settings.dayTheme || 'sepia';
+  applyNight();
+  if ($('#reader').hidden) { saveSettings(); applyReaderSettings(); } else keepPlace(() => {});
+  toast(night ? '已切到黑夜' : '已切到白天', 1200);
+}
+document.addEventListener('click', e => { if (e.target.closest('.night-btn')) { e.stopPropagation(); toggleNight(); } }, true);
+sysDark.addEventListener?.('change', applyNight);
+applyNight();
 function keepPlace(fn) { const r = currentRatio(); fn(); saveSettings(); applyReaderSettings(); requestAnimationFrame(() => { sc.scrollTop = r * (sc.scrollHeight - sc.clientHeight); }); }
 $('#s-size').addEventListener('input', e => keepPlace(() => settings.fontSize = +e.target.value));
 $('#s-lh').addEventListener('input', e => keepPlace(() => settings.lineHeight = +e.target.value));
