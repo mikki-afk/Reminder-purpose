@@ -244,7 +244,7 @@
   .zooms button { flex: 1; padding: 9px 0; border-radius: 10px; background: var(--bg); border: 2px solid transparent; font-size: 14px; }
   .zooms button.on { border-color: var(--accent); }
   /* 书签 */
-  #rd-bm svg { width: 22px; height: 22px; }
+  #rd-bm svg, #rd-find svg, #rd-listen svg { width: 22px; height: 22px; }
   #rd-bm.on svg { fill: var(--accent); stroke: var(--accent); }
   #rd-mark { position: absolute; top: 0; right: 18px; z-index: 1; width: 16px; height: 30px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); pointer-events: none; transition: opacity .2s; }
   .bm-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
@@ -253,6 +253,13 @@
   .bm-go span { display: block; font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .bm-del { color: #c0392b; font-size: 14px; padding: 10px 6px; flex: none; }
   .toc-item { display: block; width: 100%; text-align: left; padding: 13px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  #lib-search { margin: 14px 0 0; }
+  #lib-search + .chips { margin-top: 12px; }
+  .find-res { display: block; width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.6; }
+  .find-res small { display: block; color: var(--sub); font-size: 12px; margin-bottom: 2px; }
+  .find-res mark, #rd-content mark.find-hit { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .find-res.on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  #find-info { color: var(--sub); font-size: 13px; padding: 6px 2px; }
   .toc-item.on { color: var(--accent); font-weight: 700; }
   .opt-row { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
   .opt-row > span { width: 44px; font-size: 13px; color: var(--sub); flex: none; }
@@ -317,6 +324,7 @@
     <button class="ring" id="goal-ring" aria-label="今日阅读"></button>
   </header>
   <div id="continue"></div>
+  <input class="search" id="lib-search" type="search" placeholder="搜索书名或作者" hidden />
   <div class="chips" id="chips"></div>
   <div class="grid" id="grid"></div>
   <div class="empty" id="lib-empty" hidden>
@@ -373,6 +381,7 @@
   <header class="rd-bar" id="rd-top">
     <button class="icon-btn" id="rd-close" aria-label="返回">‹</button>
     <div class="title" id="rd-title"></div>
+    <button class="icon-btn" id="rd-find" aria-label="书内搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
     <button class="icon-btn listen-only" id="rd-listen" aria-label="听书"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg></button>
     <button class="icon-btn" id="rd-bm" aria-label="书签"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
     <button class="icon-btn" id="rd-info" aria-label="书籍详情" style="font-size:18px">ⓘ</button>
@@ -490,6 +499,13 @@
   <p id="ask-msg" style="line-height:1.7;margin:6px 0 18px;white-space:pre-wrap"></p>
   <button class="btn" id="ask-ok">确定</button>
   <button class="btn ghost" id="ask-cancel">取消</button>
+</div></div>
+
+<div class="sheet-wrap" id="sh-find"><div class="sheet"><div class="grip"></div>
+  <h3>书内搜索</h3>
+  <input class="search" id="find-q" type="search" placeholder="输入要找的字词" enterkeyhint="search" style="background:var(--bg);box-shadow:none;border:1px solid var(--line)" />
+  <div id="find-info"></div>
+  <div id="find-list"></div>
 </div></div>
 
 <div class="sheet-wrap" id="sh-sort"><div class="sheet"><div class="grip"></div>
@@ -1255,7 +1271,8 @@ async function renderLibrary() {
   $('#chips').hidden = !S.books.length;
 
   const key = SORTS[settings.libSort] ? settings.libSort : 'default';
-  const list = S.books.filter(b => S.filter === 'all' || b.status === S.filter).sort(SORTS[key].cmp);
+  const lq = $('#lib-search').value.trim().toLowerCase();
+  const list = S.books.filter(b => (S.filter === 'all' || b.status === S.filter) && (!lq || `${b.title} ${b.author || ''}`.toLowerCase().includes(lq))).sort(SORTS[key].cmp);
   if (settings.libSortRev) list.reverse();
   $('#chips').insertAdjacentHTML('beforeend', `<button class="chip sort-chip" id="sort-btn">⇅ ${SORTS[key].short}${settings.libSortRev ? ' ↺' : ''}</button>`);
   $('#grid').innerHTML = list.map(b => `
@@ -1265,7 +1282,10 @@ async function renderLibrary() {
       ${b.status === 'want' ? '<div class="muted" style="font-size:11px">想读</div>' : `<div class="bar"><i style="width:${progressOf(b) * 100}%"></i></div>`}
     </button>`).join('');
   $('#lib-empty').hidden = S.books.length > 0;
+  $('#lib-search').hidden = S.books.length < 2;
+  if (lq && !list.length) $('#grid').innerHTML = `<div class="empty" style="grid-column:1/-1">没有找到「${esc(lq)}」相关的书</div>`;
 }
+$('#lib-search').addEventListener('input', () => renderLibrary());
 $('#chips').addEventListener('click', e => {
   if (e.target.closest('#sort-btn')) { openSort(); return; }
   const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; renderLibrary(); }
@@ -2852,6 +2872,106 @@ $('#lb-rate').addEventListener('click', () => {
   saveSettings();
   $('#lb-rate').textContent = settings.ttsRate.toFixed(1) + '×';
   if (L.kind === 'tts') ttsNS?.setRate?.(settings.ttsRate).catch?.(() => {});
+});
+
+
+/* =========================================================
+   书内搜索
+   ========================================================= */
+const F = { q: '', bookId: null, res: [], cur: -1, token: 0 };
+function snippetHTML(text, at, len) {
+  const a = Math.max(0, at - 24), b = Math.min(text.length, at + len + 36);
+  return (a > 0 ? '…' : '') + esc(text.slice(a, at)) + '<mark>' + esc(text.slice(at, at + len)) + '</mark>' + esc(text.slice(at + len, b)) + (b < text.length ? '…' : '');
+}
+async function runFind() {
+  const q = $('#find-q').value.trim();
+  const tok = ++F.token;
+  F.q = q; F.bookId = R.book.id; F.res = []; F.cur = -1;
+  if (!q) { $('#find-info').textContent = ''; $('#find-list').innerHTML = ''; return; }
+  const ql = q.toLowerCase(), MAX = 300;
+  $('#find-info').textContent = '正在搜索…';
+  if (!R.isPdf) {
+    outer: for (let ch = 0; ch < R.chapters.length; ch++) {
+      const bl = chapterBlocks(ch);
+      for (let i = 0; i < bl.length; i++) {
+        const low = bl[i].text.toLowerCase();
+        let at = low.indexOf(ql), k = 0;
+        while (at >= 0) {
+          F.res.push({ ch, i, k: k++, label: R.chapters[ch].title, html: snippetHTML(bl[i].text, at, q.length) });
+          if (F.res.length >= MAX) break outer;
+          at = low.indexOf(ql, at + ql.length);
+        }
+      }
+      if (ch % 20 === 19) { await sleep(0); if (tok !== F.token) return; }
+    }
+  } else {
+    let anyText = false;
+    for (let p = 1; p <= R.pdf.numPages && F.res.length < MAX; p++) {
+      const t = (await pageText(p)).replace(/\s+/g, ' ');
+      if (tok !== F.token) return;
+      if (t) anyText = true;
+      const low = t.toLowerCase();
+      for (let at = low.indexOf(ql); at >= 0 && F.res.length < MAX; at = low.indexOf(ql, at + ql.length))
+        F.res.push({ page: p, label: `第 ${p} 页`, html: snippetHTML(t, at, q.length) });
+      if (p % 10 === 0) $('#find-info').textContent = `正在搜索… ${p} / ${R.pdf.numPages} 页`;
+    }
+    if (!anyText) { $('#find-info').textContent = '这本书是扫描的图片，里面没有文字，没法搜索。可以试试「问 Claude」。'; $('#find-list').innerHTML = ''; return; }
+  }
+  if (tok !== F.token) return;
+  renderFind();
+}
+function renderFind() {
+  $('#find-info').textContent = F.res.length ? `找到 ${F.res.length >= 300 ? '300+' : F.res.length} 处` : `没有找到「${F.q}」`;
+  $('#find-list').innerHTML = F.res.map((r, n) => `<button class="find-res ${n === F.cur ? 'on' : ''}" data-n="${n}"><small>${esc(r.label)}</small>${r.html}</button>`).join('');
+}
+let findT;
+$('#find-q').addEventListener('input', () => { clearTimeout(findT); findT = setTimeout(runFind, 350); });
+$('#find-q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(findT); runFind(); $('#find-q').blur(); } });
+$('#find-list').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) goFind(+b.dataset.n); });
+function clearFindMarks() {
+  for (const m of $$('#rd-content mark.find-hit')) m.replaceWith(...m.childNodes);
+  $('#rd-content').normalize();
+}
+function goFind(n) {
+  const r = F.res[n]; if (!r) return;
+  F.cur = n;
+  closeSheet('sh-find');
+  if (r.page) { goPdfPage(r.page); toast(`第 ${r.page} 页`); return; }
+  if (r.ch !== R.ch) renderChapter(r.ch, 0);
+  requestAnimationFrame(() => {
+    clearFindMarks();
+    const el = liveBlocks()[r.i]?.el; if (!el) return;
+    const ql = F.q.toLowerCase();
+    let mark = null, k = r.k;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node; !mark && (node = walker.nextNode());) {
+      const low = node.data.toLowerCase();
+      for (let at = low.indexOf(ql); at >= 0; at = low.indexOf(ql, at + ql.length)) {
+        if (k-- > 0) continue;
+        const rg = document.createRange(); rg.setStart(node, at); rg.setEnd(node, at + ql.length);
+        mark = document.createElement('mark'); mark.className = 'find-hit';
+        rg.surroundContents(mark);
+        break;
+      }
+    }
+    const target = mark || el;
+    const top = target.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+    sc.scrollTop = Math.max(0, top - sc.clientHeight * 0.3);
+    updateProgress();
+    toast(`${n + 1} / ${F.res.length}`, 1200);
+  });
+}
+function openFind() {
+  if (F.bookId !== R.book.id) { F.q = ''; F.res = []; F.cur = -1; $('#find-q').value = ''; $('#find-info').textContent = ''; $('#find-list').innerHTML = ''; }
+  else renderFind();
+  if (!F.q) $('#find-info').textContent = R.isPdf ? '搜索 PDF 里的文字（扫描版 PDF 搜不了）' : '';
+  openSheet('sh-find');
+  setTimeout(() => { $('#find-q').focus(); $('#find-list .on')?.scrollIntoView({ block: 'center' }); }, 300);
+}
+$('#rd-find').addEventListener('click', openFind);
+document.addEventListener('keydown', e => {
+  if (!R.book || $('#reader').hidden || $('.sheet-wrap.open')) return;
+  if ((e.key === 'f' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !/INPUT|TEXTAREA/.test(e.target.tagName))) { e.preventDefault(); openFind(); }
 });
 
 /* ---------- 阅读时屏幕常亮 ---------- */
