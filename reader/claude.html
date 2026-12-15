@@ -562,6 +562,8 @@
   <h3>书架排序</h3>
   <div id="sort-list"></div>
   <div class="seg" id="sort-dir"><button data-r="0">正常顺序</button><button data-r="1">反过来</button></div>
+  <div class="muted" style="font-size:13px;margin-top:14px">同一个标签的书</div>
+  <div class="seg" id="sort-folder"><button data-f="1">收进文件夹</button><button data-f="0">全部摊开</button></div>
 </div></div>
 
 <div class="sheet-wrap" id="sh-bookmenu"><div class="sheet"><div class="grip"></div>
@@ -1420,7 +1422,7 @@ async function renderLibrary() {
   $('#sort-btn').textContent = `⇅ ${SORTS[key].short}${settings.libSortRev ? ' ↺' : ''}`;
   $('#sel-btn').textContent = S.sel ? '取消' : '选择';
   $('#group-head').hidden = !S.group;
-  if (S.group) $('#group-head').innerHTML = `<b># ${esc(S.group)} · ${list.length} 本</b><button class="link" id="g-rename">改名</button><button class="link" id="g-dissolve">删掉标签</button><button class="link" id="g-back">✕</button>`;
+  if (S.group) $('#group-head').innerHTML = `<button class="link" id="g-up">‹ 书架</button><b>${esc(S.group)} · ${list.length} 本</b><button class="link" id="g-rename">改名</button><button class="link" id="g-dissolve">删掉标签</button><button class="link" id="g-back">✕</button>`;
   if (S.sel) $('#sel-count').textContent = `已选 ${S.sel.size} 本`;
   const unsynced = b => cloud && b.type === 'file' && !b.contentAsset && !b.contentParts;
   const tile = b => `
@@ -1431,7 +1433,28 @@ async function renderLibrary() {
       ${b.status !== 'new' || b.tags.length ? `<div class="tg">${[b.status === 'new' ? '' : `<span class="st ${b.status}">${b.status === 'done' ? '读完' : '在读' + (progressOf(b) > 0 ? ' ' + pctText(b) : '')}</span>`, esc(b.tags.join(' · '))].filter(Boolean).join(' · ')}</div>` : ''}
       <div class="bar"><i style="width:${progressOf(b) * 100}%"></i></div>
     </button>`;
-  $('#grid').innerHTML = list.map(tile).join('');
+  // 同一个标签的书收进一个文件夹（按第一个标签）；点开标签、搜索、多选时摊开
+  const flat = settings.libFolders === false || S.group || lq || S.sel, seen = new Set(), tiles = [];
+  for (const b of list) {
+    const g = !flat && b.tags[0];
+    if (g) {
+      if (seen.has(g)) continue;
+      seen.add(g);
+      const members = list.filter(x => x.tags[0] === g);
+      if (members.length > 1) {
+        const top = members.slice().sort(SORTS.title.cmp)[0], reading = members.filter(x => x.status === 'reading').length;
+        tiles.push(`
+    <button class="book stack" data-folder="${esc(g)}">
+      ${coverHTML(top)}
+      <div class="t">${esc(g)}</div>
+      <div class="tg">${members.length} 本${reading ? ` · <span class="st reading">在读 ${reading}</span>` : ''}</div>
+    </button>`);
+        continue;
+      }
+    }
+    tiles.push(tile(b));
+  }
+  $('#grid').innerHTML = tiles.join('');
   $('#lib-empty').hidden = S.books.length > 0;
   $('#lib-tools').hidden = S.books.length < 2;
   if (lq && !list.length) $('#grid').innerHTML = `<div class="empty" style="grid-column:1/-1">没有找到「${esc(lq)}」相关的书</div>`;
@@ -1460,12 +1483,19 @@ function openSort() {
   const cur = SORTS[settings.libSort] ? settings.libSort : 'default';
   $('#sort-list').innerHTML = Object.entries(SORTS).map(([k, v]) => `<button class="action sort-opt ${k === cur ? 'on' : ''}" data-k="${k}">${v.name}</button>`).join('');
   $$('#sort-dir button').forEach(b => b.classList.toggle('on', (b.dataset.r === '1') === !!settings.libSortRev));
+  $$('#sort-folder button').forEach(b => b.classList.toggle('on', (b.dataset.f === '1') === (settings.libFolders !== false)));
   openSheet('sh-sort');
 }
 $('#sort-list').addEventListener('click', e => {
   const o = e.target.closest('[data-k]'); if (!o) return;
   settings.libSort = o.dataset.k; saveSettings();
   closeSheet('sh-sort'); renderLibrary();
+});
+$('#sort-folder').addEventListener('click', e => {
+  const o = e.target.closest('[data-f]'); if (!o) return;
+  settings.libFolders = o.dataset.f === '1'; saveSettings();
+  $$('#sort-folder button').forEach(b => b.classList.toggle('on', b === o));
+  renderLibrary();
 });
 $('#sort-dir').addEventListener('click', e => {
   const o = e.target.closest('[data-r]'); if (!o) return;
@@ -1475,6 +1505,8 @@ $('#sort-dir').addEventListener('click', e => {
 });
 $('#grid').addEventListener('click', e => {
   if (longPress?.fired) { longPress = null; return; }
+  const fd = e.target.closest('[data-folder]');
+  if (fd) { S.group = fd.dataset.folder; renderLibrary(); window.scrollTo(0, 0); return; }
   const b = e.target.closest('[data-id]'); if (!b) return;
   if (S.sel) { S.sel.has(b.dataset.id) ? S.sel.delete(b.dataset.id) : S.sel.add(b.dataset.id); renderLibrary(); return; }
   openDetail(b.dataset.id);
@@ -3395,7 +3427,7 @@ $('#grp-ok').addEventListener('click', async () => {
 $('#grp-out').addEventListener('click', () => { closeSheet('sh-group'); if (S.sel) exitSelect(); });
 $('#group-head').addEventListener('click', async e => {
   const id = e.target.closest('button')?.id;
-  if (id === 'g-back') { S.group = null; renderLibrary(); }
+  if (id === 'g-back' || id === 'g-up') { S.group = null; renderLibrary(); }
   else if (id === 'g-rename') openGroupSheet({ mode: 'rename', name: S.group });
   else if (id === 'g-dissolve') {
     if (!(await ask(`删掉标签「${S.group}」吗？\n书不会被删除，只是不再带这个标签。`))) return;
@@ -3466,7 +3498,7 @@ function initMisc() {
     }, e => console.warn('misc', e));
   } catch (e) { console.warn('misc', e); }
 }
-const SYNC_KEYS = ['fontSize', 'lineHeight', 'theme', 'font', 'goal', 'turnAnim', 'ttsRate', 'libSort', 'libSortRev', 'pdfEnhance', 'pdfCrop', 'pdfSpread'];
+const SYNC_KEYS = ['fontSize', 'lineHeight', 'theme', 'font', 'goal', 'turnAnim', 'ttsRate', 'libSort', 'libSortRev', 'libFolders', 'pdfEnhance', 'pdfCrop', 'pdfSpread'];
 let settingsT;
 function pushSettings() {
   clearTimeout(settingsT);
