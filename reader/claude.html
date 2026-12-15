@@ -257,6 +257,7 @@
   #rd-sel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 40px); z-index: 5; background: var(--accent); color: #fff; padding: 11px 20px; border-radius: 999px; font-weight: 700; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
   /* PDF：按原样一页页显示 */
   #reader.pdf-mode #rd-scroll { padding-left: 8px; padding-right: 8px; overflow-x: auto; }
+  #reader.paged:not(.zoomed) #rd-scroll { overflow: hidden; overscroll-behavior: none; }
   #reader.pdf-mode #rd-content { max-width: 900px; }
   #reader.pdf-mode.zoomed #rd-content { max-width: none; width: calc(var(--pdf-zoom) * 100%); }
   .pdf-page { position: relative; width: 100%; margin: 0 auto 10px; background: rgba(128,128,128,.12); border-radius: 2px; box-shadow: 0 1px 6px rgba(0,0,0,.12); overflow: hidden; }
@@ -513,7 +514,7 @@
   </div>
   <div class="opt-row"><span>翻页</span>
     <div class="zooms" id="s-turn">
-      <button data-v="slide">平移动画</button><button data-v="scroll">滚动</button><button data-v="none">无动画</button>
+      <button data-v="slide">左右翻页</button><button data-v="scroll">上下滚动</button><button data-v="none">左右无动画</button>
     </div>
   </div>
   <div class="opt-row text-only"><span>字号</span><span style="width:auto;font-size:13px">A</span><input type="range" id="s-size" min="14" max="30" step="1" /><span style="width:auto;font-size:20px">A</span></div>
@@ -601,9 +602,9 @@
 <div class="sheet-wrap" id="sh-turn"><div class="sheet"><div class="grip"></div>
   <h3>翻页方式</h3>
   <div id="turn-list">
-    <button class="action" data-v="slide"><b>⇄</b><div>左右平移<small>点屏幕两侧或左右滑，新的一页滑进来</small></div></button>
-    <button class="action" data-v="scroll"><b>⇅</b><div>上下滚动<small>点屏幕两侧时，页面平滑地往下滚一屏</small></div></button>
-    <button class="action" data-v="none"><b>▢</b><div>直接切换<small>没有动画，一点就换页</small></div></button>
+    <button class="action" data-v="slide"><b>⇄</b><div>左右翻页<small>只能左右翻：点两侧或左右滑，手指上下拖不会动</small></div></button>
+    <button class="action" data-v="scroll"><b>⇅</b><div>上下滚动<small>只能上下拖着看，左右滑不会翻页</small></div></button>
+    <button class="action" data-v="none"><b>▢</b><div>左右翻页 · 无动画<small>和左右翻页一样，只是一点就换页，没有滑动效果</small></div></button>
   </div>
 </div></div>
 
@@ -1813,6 +1814,7 @@ const R = { book: null, chapters: null, ch: 0, offsets: [], total: 1, timer: nul
 const sc = $('#rd-scroll');
 
 function applyReaderSettings() {
+  $('#reader').classList.toggle('paged', settings.turnAnim !== 'scroll');
   const r = $('#reader');
   r.dataset.theme = settings.theme;
   r.dataset.font = settings.font;
@@ -2208,6 +2210,7 @@ sc.addEventListener('scroll', () => {
 // 翻页：滚动一屏；到了章节末尾就进入下一章
 function page(dir) {
   const max = sc.scrollHeight - sc.clientHeight;
+  if (R.isPdf && settings.turnAnim !== 'scroll') { pdfTurn(dir); return; }
   if (!R.isPdf && dir > 0 && sc.scrollTop >= max - 4) { if (R.ch < R.chapters.length - 1) { renderChapter(R.ch + 1, 0); animTurn(dir); } return; }
   if (!R.isPdf && dir < 0 && sc.scrollTop <= 4) { if (R.ch > 0) { renderChapter(R.ch - 1, 1); animTurn(dir); } return; }
   const d = dir * (sc.clientHeight - (R.isPdf ? 60 : parseFloat(settings.fontSize) * settings.lineHeight * 2));
@@ -2215,6 +2218,17 @@ function page(dir) {
   if ((dir > 0 && sc.scrollTop >= max - 4) || (dir < 0 && sc.scrollTop <= 4)) return;
   sc.scrollTop += d;
   animTurn(dir);
+}
+// PDF 翻页模式：一页比屏幕高时先看完这一页剩下的部分，再换下一页
+function pdfTurn(dir) {
+  const { page: p } = pdfPos(), el = R.pageEls[p - 1];
+  const below = el.offsetTop + el.offsetHeight - (sc.scrollTop + sc.clientHeight);
+  const above = sc.scrollTop + PDF_TOP - el.offsetTop;
+  const stepH = sc.clientHeight - 80;
+  if (dir > 0 && below > 30) { sc.scrollTop += Math.min(stepH, below + 12); animTurn(dir); return; }
+  if (dir < 0 && above > 30) { sc.scrollTop -= Math.min(stepH, above); animTurn(dir); return; }
+  const target = pdfStep(dir);
+  if (target !== p) { goPdfPage(target); animTurn(dir); }
 }
 // 翻页动画：新的一页从翻页方向滑进来
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -2236,16 +2250,14 @@ sc.addEventListener('touchend', e => {
   const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
   if (Date.now() - s.t > 700 || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
   if (getSelection().toString()) return;
+  if (settings.turnAnim === 'scroll') return; // 上下滚动模式：左右滑不翻页
   if (R.isPdf && $('#reader').classList.contains('zoomed')) {
     const max = sc.scrollWidth - sc.clientWidth;
     if ((dx < 0 && s.sl < max - 2) || (dx > 0 && s.sl > 2)) return;
   }
   $('#reader').classList.add('hide-bars');
   const dir = dx < 0 ? 1 : -1;
-  if (R.isPdf) {
-    const { page: p } = pdfPos(), target = pdfStep(dir);
-    if (target !== p) { goPdfPage(target); animTurn(dir); }
-  } else page(dir);
+  page(dir);
 }, { passive: true });
 // 点屏幕：左边四分之一上一页，右边四分之一下一页，中间显示/隐藏工具栏
 sc.addEventListener('click', e => {
