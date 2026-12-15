@@ -90,6 +90,8 @@
   .book .tg .st.reading { color: var(--accent); font-weight: 600; }
   .book .tg { font-size: 11px; color: var(--sub); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #grp-list .action.on b::after { content: ' ✓'; }
+  #turn-list .action.on { color: var(--accent); }
+  #turn-list .action.on small::after { content: '  ✓ 正在用'; color: var(--accent); }
   #group-head b { flex: 1; font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #sel-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 2px; padding: 10px 12px calc(var(--bottom) + 10px); background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0,0,0,.08); }
   #sel-bar span { flex: 1; font-size: 13px; color: var(--sub); white-space: nowrap; }
@@ -431,6 +433,7 @@
     <div class="tools">
       <button id="rd-toc"><b>☰</b>目录</button>
       <button id="rd-set"><b>Aa</b>字体</button>
+      <button id="rd-turn"><b>⇄</b>翻页</button>
       <button id="rd-ai" class="ai-only"><b>✦</b>问 Claude</button>
       <button id="rd-note"><b>✎</b>写想法</button>
       <button id="rd-mynotes"><b>❝</b>本书笔记</button>
@@ -593,6 +596,15 @@
   <label class="field" style="margin-top:14px"><span id="grp-label">新建一个标签</span><input id="grp-name" maxlength="40" placeholder="标签名称，比如：漫画" /></label>
   <button class="btn" id="grp-ok">加上这个新标签</button>
   <button class="btn ghost" id="grp-out">完成</button>
+</div></div>
+
+<div class="sheet-wrap" id="sh-turn"><div class="sheet"><div class="grip"></div>
+  <h3>翻页方式</h3>
+  <div id="turn-list">
+    <button class="action" data-v="slide"><b>⇄</b><div>左右平移<small>点屏幕两侧或左右滑，新的一页滑进来</small></div></button>
+    <button class="action" data-v="scroll"><b>⇅</b><div>上下滚动<small>点屏幕两侧时，页面平滑地往下滚一屏</small></div></button>
+    <button class="action" data-v="none"><b>▢</b><div>直接切换<small>没有动画，一点就换页</small></div></button>
+  </div>
 </div></div>
 
 <div class="sheet-wrap" id="sh-bstatus"><div class="sheet"><div class="grip"></div>
@@ -2426,6 +2438,13 @@ $('#s-lh').addEventListener('input', e => keepPlace(() => settings.lineHeight = 
 $('#s-themes').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) keepPlace(() => settings.theme = b.dataset.v); });
 $('#s-fonts').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) keepPlace(() => settings.font = b.dataset.v); });
 $('#s-turn').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; settings.turnAnim = b.dataset.v; saveSettings(); applyReaderSettings(); });
+const drawTurn = () => $$('#turn-list button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.turnAnim));
+$('#rd-turn').addEventListener('click', () => { drawTurn(); openSheet('sh-turn'); });
+$('#turn-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  settings.turnAnim = b.dataset.v; saveSettings(); applyReaderSettings(); drawTurn();
+  setTimeout(() => closeSheet('sh-turn'), 180);
+});
 
 /* ---------- 摘抄与想法 ---------- */
 document.addEventListener('selectionchange', () => {
