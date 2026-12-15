@@ -84,6 +84,11 @@
   .book.sel .tick::after { content: "✓"; color: #fff; font-size: 14px; font-weight: 800; position: absolute; inset: 0; display: grid; place-items: center; }
   .book.sel .cover { outline: 3px solid var(--accent); outline-offset: 1px; }
   #group-head { display: flex; align-items: center; gap: 12px; margin: 0 2px 14px; }
+  .chip.tag { box-shadow: none; border: 1px solid var(--line, rgba(128,128,128,.3)); background: transparent; }
+  .chip.tag.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .chips i.sep { flex: none; width: 1px; margin: 6px 2px; background: rgba(128,128,128,.35); }
+  .book .tg { font-size: 11px; color: var(--sub); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #grp-list .action.on b::after { content: ' ✓'; }
   #group-head b { flex: 1; font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #sel-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 2px; padding: 10px 12px calc(var(--bottom) + 10px); background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0,0,0,.08); }
   #sel-bar span { flex: 1; font-size: 13px; color: var(--sub); white-space: nowrap; }
@@ -555,7 +560,7 @@
   <div class="seg" id="bmn-status"></div>
   <button class="action" id="bmn-open"><b>📖</b><div>打开阅读</div></button>
   <button class="action" id="bmn-detail"><b>ⓘ</b><div>查看详情</div></button>
-  <button class="action" id="bmn-group"><b>🗂</b><div>放进分组…</div></button>
+  <button class="action" id="bmn-group"><b>🗂</b><div>标签…</div></button>
   <button class="action ai-only" id="bmn-ai"><b>✦</b><div>问 Claude 关于这本书<small>聊内容、回顾笔记、找类似的书</small></div></button>
   <button class="action" id="bmn-del" style="color:#b3402e"><b>🗑</b><div>删除这本书</div></button>
 </div></div>
@@ -578,15 +583,15 @@
 
 <div id="sel-bar" hidden>
   <span id="sel-count">已选 0 本</span>
-  <button data-a="all">全选</button><button data-a="group">分组</button><button data-a="status">状态</button><button data-a="del">删除</button><button data-a="done"><b>完成</b></button>
+  <button data-a="all">全选</button><button data-a="group">标签</button><button data-a="status">状态</button><button data-a="del">删除</button><button data-a="done"><b>完成</b></button>
 </div>
 
 <div class="sheet-wrap" id="sh-group"><div class="sheet"><div class="grip"></div>
-  <h3 id="grp-title">放进分组</h3>
+  <h3 id="grp-title">标签</h3>
   <div id="grp-list"></div>
-  <label class="field" style="margin-top:14px"><span id="grp-label">新建一个分组</span><input id="grp-name" maxlength="40" placeholder="分组名称，比如：蔡志忠漫画" /></label>
-  <button class="btn" id="grp-ok">放进这个新分组</button>
-  <button class="btn ghost" id="grp-out">移出分组</button>
+  <label class="field" style="margin-top:14px"><span id="grp-label">新建一个标签</span><input id="grp-name" maxlength="40" placeholder="标签名称，比如：漫画" /></label>
+  <button class="btn" id="grp-ok">加上这个新标签</button>
+  <button class="btn ghost" id="grp-out">完成</button>
 </div></div>
 
 <div class="sheet-wrap" id="sh-bstatus"><div class="sheet"><div class="grip"></div>
@@ -707,7 +712,11 @@ const DB = {
   async get(s, k) { if (cloud && s in KEYF) return copy(cloud.cache[s].get(k)); try { return await LocalDB.get(s, k); } catch { return undefined; } },
   async all(s) {
     let l; if (cloud && s in KEYF) l = [...cloud.cache[s].values()].map(copy); else try { l = await LocalDB.all(s); } catch { l = []; }
-    if (s === 'books') for (const b of l) if (b.status !== 'done') b.status = 'reading'; // legacy 'want' status folds into reading
+    if (s === 'books') for (const b of l) {
+      if (b.status !== 'done') b.status = 'reading';
+      if (!Array.isArray(b.tags)) b.tags = b.group ? [b.group] : [];
+      delete b.group;
+    } // legacy 'want' status folds into reading
     return l;
   },
   async put(s, v) {
@@ -854,7 +863,7 @@ function newBook(fields) {
     color: COLORS[Math.floor(Math.random() * COLORS.length)], status: 'reading',
     addedAt: Date.now(), startedAt: null, finishedAt: null, lastReadAt: null,
     progress: 0, pos: { ch: 0, ratio: 0 }, chapterCount: 0, totalPages: 0, currentPage: 0,
-    rating: 0, seconds: 0, missing: false,
+    rating: 0, seconds: 0, missing: false, tags: [],
   }, fields);
 }
 async function saveBook(b) {
@@ -1292,7 +1301,7 @@ async function importFile(file, inZip = false, group = '') {
       const book = newBook({ type: 'file', format: 'pdf', title: p.title, author: p.author, cover: p.cover, status: 'reading', fileHash: hash });
       book.pageCount = p.pageCount;
       if (p.scanned) book.scanned = true;
-      if (group) book.group = group;
+      if (group) book.tags = [group];
       const old = findDup(hash, 'pdf', p.title, p.pageCount);
       if (old) { if (!inZip) toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
       book.pageAspect = p.aspect;
@@ -1308,7 +1317,7 @@ async function importFile(file, inZip = false, group = '') {
     const old = findDup(hash, format, parsed.title, parsed.chapters.length);
     if (old) { if (!inZip) toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
     const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'reading', fileHash: hash });
-    if (group) book.group = group;
+    if (group) book.tags = [group];
     book.chapterCount = parsed.chapters.length;
     await saveContent(book, parsed.chapters);
     await saveBook(book);
@@ -1378,20 +1387,21 @@ async function renderLibrary() {
   const counts = { all: S.books.length };
   for (const k in STATUS) counts[k] = S.books.filter(b => b.status === k).length;
   $('#chips').innerHTML = [['all', '全部'], ['reading', '在读'], ['done', '读完']]
-    .map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-f="${k}">${l} ${counts[k]}</button>`).join('');
+    .map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-f="${k}">${l} ${counts[k]}</button>`).join('')
+    + (tagNames().length ? '<i class="sep"></i>' : '')
+    + tagNames().map(n => `<button class="chip tag ${S.group === n ? 'on' : ''}" data-tag="${esc(n)}">${esc(n)} ${S.books.filter(b => b.tags.includes(n)).length}</button>`).join('');
   $('#chips').hidden = !S.books.length;
 
   const key = SORTS[settings.libSort] ? settings.libSort : 'default';
   const lq = $('#lib-search').value.trim().toLowerCase();
-  if (S.group && !S.books.some(b => b.group === S.group)) S.group = null;
-  const list = S.books.filter(b => (S.filter === 'all' || b.status === S.filter) && (!S.group || b.group === S.group) && (!lq || `${b.title} ${b.author || ''} ${b.group || ''}`.toLowerCase().includes(lq)));
-  if (S.group) list.sort(SORTS.title.cmp);
-  else { list.sort(SORTS[key].cmp); if (settings.libSortRev) list.reverse(); }
+  if (S.group && !S.books.some(b => b.tags.includes(S.group))) S.group = null;
+  const list = S.books.filter(b => (S.filter === 'all' || b.status === S.filter) && (!S.group || b.tags.includes(S.group)) && (!lq || `${b.title} ${b.author || ''} ${b.tags.join(' ')}`.toLowerCase().includes(lq)));
+  list.sort(SORTS[key].cmp); if (settings.libSortRev) list.reverse();
   S.shown = list.map(b => b.id);
   $('#sort-btn').textContent = `⇅ ${SORTS[key].short}${settings.libSortRev ? ' ↺' : ''}`;
   $('#sel-btn').textContent = S.sel ? '取消' : '选择';
   $('#group-head').hidden = !S.group;
-  if (S.group) $('#group-head').innerHTML = `<button class="link" id="g-back">‹ 全部</button><b>${esc(S.group)} · ${list.length} 本</b><button class="link" id="g-rename">改名</button><button class="link" id="g-dissolve">解散</button>`;
+  if (S.group) $('#group-head').innerHTML = `<b># ${esc(S.group)} · ${list.length} 本</b><button class="link" id="g-rename">改名</button><button class="link" id="g-dissolve">删掉标签</button><button class="link" id="g-back">✕</button>`;
   if (S.sel) $('#sel-count').textContent = `已选 ${S.sel.size} 本`;
   const unsynced = b => cloud && b.type === 'file' && !b.contentAsset && !b.contentParts;
   const tile = b => `
@@ -1399,28 +1409,10 @@ async function renderLibrary() {
       ${S.sel ? '<i class="tick"></i>' : ''}${unsynced(b) ? '<em class="unsync">未同步</em>' : ''}
       ${coverHTML(b)}
       <div class="t">${esc(b.title)}</div>
+      ${b.tags.length ? `<div class="tg">${esc(b.tags.join(' · '))}</div>` : ''}
       <div class="bar"><i style="width:${progressOf(b) * 100}%"></i></div>
     </button>`;
-  const flat = S.group || lq || S.sel, seen = new Set(), tiles = [];
-  for (const b of list) {
-    if (!flat && b.group) {
-      if (seen.has(b.group)) continue;
-      seen.add(b.group);
-      const members = list.filter(x => x.group === b.group);
-      if (members.length > 1) {
-        const top = members.slice().sort(SORTS.title.cmp)[0], reading = members.filter(x => x.status === 'reading').length;
-        tiles.push(`
-    <button class="book stack" data-group="${esc(b.group)}">
-      ${coverHTML(top)}
-      <div class="t">${esc(b.group)}</div>
-      <div class="muted" style="font-size:11px">${members.length} 本${reading ? ` · 在读 ${reading}` : ''}</div>
-    </button>`);
-        continue;
-      }
-    }
-    tiles.push(tile(b));
-  }
-  $('#grid').innerHTML = tiles.join('');
+  $('#grid').innerHTML = list.map(tile).join('');
   $('#lib-empty').hidden = S.books.length > 0;
   $('#lib-tools').hidden = S.books.length < 2;
   if (lq && !list.length) $('#grid').innerHTML = `<div class="empty" style="grid-column:1/-1">没有找到「${esc(lq)}」相关的书</div>`;
@@ -1429,7 +1421,8 @@ $('#lib-search').addEventListener('input', () => renderLibrary());
 $('#sort-btn').addEventListener('click', () => openSort());
 $('#sel-btn').addEventListener('click', () => S.sel ? exitSelect() : enterSelect());
 $('#chips').addEventListener('click', e => {
-  const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; renderLibrary(); }
+  const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; renderLibrary(); return; }
+  const t = e.target.closest('[data-tag]'); if (t) { S.group = S.group === t.dataset.tag ? null : t.dataset.tag; renderLibrary(); }
 });
 /* ---------- 书架排序 ---------- */
 const zhCmp = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' }).compare;
@@ -1463,8 +1456,6 @@ $('#sort-dir').addEventListener('click', e => {
 });
 $('#grid').addEventListener('click', e => {
   if (longPress?.fired) { longPress = null; return; }
-  const g = e.target.closest('[data-group]');
-  if (g) { S.group = g.dataset.group; renderLibrary(); window.scrollTo(0, 0); return; }
   const b = e.target.closest('[data-id]'); if (!b) return;
   if (S.sel) { S.sel.has(b.dataset.id) ? S.sel.delete(b.dataset.id) : S.sel.add(b.dataset.id); renderLibrary(); return; }
   openDetail(b.dataset.id);
@@ -1554,7 +1545,7 @@ async function renderDetail() {
       <div style="min-width:0">
         <h2>${esc(b.title)}</h2>
         <div class="muted">${esc(b.author || '作者未知')}</div>
-        <div class="muted" style="margin-top:6px;font-size:12px">${b.group ? `分组：${esc(b.group)} · ` : ''}${b.type === 'file' ? (b.format === 'images' ? '图片书' : (b.format || '').toUpperCase() + ' 电子书') + (b.pageCount ? ` · ${b.pageCount} 页` : b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
+        <div class="muted" style="margin-top:6px;font-size:12px">${b.tags.length ? `标签：${esc(b.tags.join('、'))} · ` : ''}${b.type === 'file' ? (b.format === 'images' ? '图片书' : (b.format || '').toUpperCase() + ' 电子书') + (b.pageCount ? ` · ${b.pageCount} 页` : b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
         <div class="stars" id="d-stars" style="margin-top:10px">${[1, 2, 3, 4, 5].map(i => `<button data-r="${i}" class="${b.rating >= i ? 'on' : ''}">★</button>`).join('')}</div>
       </div>
     </div>
@@ -3290,13 +3281,16 @@ $('#ocr-btn').addEventListener('click', () => {
 
 
 /* =========================================================
-   分组（系列）与多选
+   标签与多选
    ========================================================= */
-const groupNames = () => [...new Set(S.books.map(b => b.group).filter(Boolean))].sort(zhCmp);
-async function applyGroup(ids, name) {
+const tagNames = () => [...new Set(S.books.flatMap(b => b.tags || []))].sort(zhCmp);
+// name 加到这些书上；on=false 时拿掉
+async function applyTag(ids, name, on = true) {
   for (const id of ids) {
     const b = S.books.find(x => x.id === id); if (!b) continue;
-    if (name) b.group = name; else delete b.group;
+    const has = b.tags.includes(name);
+    if (on === has) continue;
+    b.tags = on ? [...b.tags, name] : b.tags.filter(t => t !== name);
     await saveBook(b);
   }
 }
@@ -3304,35 +3298,51 @@ let grpCtx = null;
 function openGroupSheet(ctx) {
   grpCtx = ctx;
   const rename = ctx.mode === 'rename';
-  $('#grp-title').textContent = rename ? '给分组改名' : `把 ${ctx.ids.length} 本书放进分组`;
-  $('#grp-list').innerHTML = rename ? '' : groupNames().map(n => `<button class="action" data-n="${esc(n)}"><b>🗂</b><div>${esc(n)}<small>${S.books.filter(b => b.group === n).length} 本</small></div></button>`).join('');
-  $('#grp-label').textContent = rename ? '新的名字' : '新建一个分组';
+  $('#grp-title').textContent = rename ? '给标签改名' : `给 ${ctx.ids.length} 本书贴标签`;
+  $('#grp-label').textContent = rename ? '新的名字' : '新建一个标签';
   $('#grp-name').value = rename ? ctx.name : '';
-  $('#grp-ok').textContent = rename ? '改名' : '放进这个新分组';
-  $('#grp-out').hidden = rename || !ctx.ids.some(id => S.books.find(b => b.id === id)?.group);
+  $('#grp-ok').textContent = rename ? '改名' : '加上这个新标签';
+  $('#grp-out').hidden = rename;
+  drawTagList();
   openSheet('sh-group');
 }
-async function finishGroup(name) {
-  const ctx = grpCtx; closeSheet('sh-group');
-  if (ctx.mode === 'rename') {
-    await applyGroup(S.books.filter(b => b.group === ctx.name).map(b => b.id), name);
-    S.group = name;
-  } else {
-    await applyGroup(ctx.ids, name);
-    toast(name ? `已放进「${name}」` : '已移出分组');
-  }
-  exitSelect();
+function drawTagList() {
+  const ctx = grpCtx;
+  if (ctx.mode === 'rename') { $('#grp-list').innerHTML = ''; return; }
+  const sel = ctx.ids.map(id => S.books.find(b => b.id === id)).filter(Boolean);
+  $('#grp-list').innerHTML = tagNames().map(n => {
+    const on = sel.length && sel.every(b => b.tags.includes(n));
+    return `<button class="action ${on ? 'on' : ''}" data-n="${esc(n)}"><b>${on ? '🏷' : '＋'}</b><div>${esc(n)}<small>${on ? '已贴上，点一下拿掉' : '点一下贴上'}</small></div></button>`;
+  }).join('') || '<div class="muted" style="font-size:13px">还没有标签，在下面写一个。</div>';
 }
-$('#grp-list').addEventListener('click', e => { const a = e.target.closest('[data-n]'); if (a) finishGroup(a.dataset.n); });
-$('#grp-ok').addEventListener('click', () => { const n = $('#grp-name').value.trim().slice(0, 40); if (!n) { toast('先写一个分组名称'); return; } finishGroup(n); });
-$('#grp-out').addEventListener('click', () => finishGroup(''));
+$('#grp-list').addEventListener('click', async e => {
+  const a = e.target.closest('[data-n]'); if (!a) return;
+  await applyTag(grpCtx.ids, a.dataset.n, !a.classList.contains('on'));
+  drawTagList(); renderLibrary();
+});
+$('#grp-ok').addEventListener('click', async () => {
+  const n = $('#grp-name').value.trim().slice(0, 40); if (!n) { toast('先写一个标签名称'); return; }
+  const ctx = grpCtx;
+  if (ctx.mode === 'rename') {
+    closeSheet('sh-group');
+    for (const b of S.books.filter(b => b.tags.includes(ctx.name))) {
+      b.tags = [...new Set(b.tags.map(t => t === ctx.name ? n : t))];
+      await saveBook(b);
+    }
+    S.group = n; renderLibrary();
+  } else {
+    await applyTag(ctx.ids, n, true);
+    $('#grp-name').value = ''; drawTagList(); renderLibrary();
+  }
+});
+$('#grp-out').addEventListener('click', () => { closeSheet('sh-group'); if (S.sel) exitSelect(); });
 $('#group-head').addEventListener('click', async e => {
   const id = e.target.closest('button')?.id;
-  if (id === 'g-back') { S.group = null; exitSelect(); }
+  if (id === 'g-back') { S.group = null; renderLibrary(); }
   else if (id === 'g-rename') openGroupSheet({ mode: 'rename', name: S.group });
   else if (id === 'g-dissolve') {
-    if (!(await ask(`解散分组「${S.group}」吗？\n里面的书不会被删除，只是不再叠在一起。`))) return;
-    await applyGroup(S.books.filter(b => b.group === S.group).map(b => b.id), '');
+    if (!(await ask(`删掉标签「${S.group}」吗？\n书不会被删除，只是不再带这个标签。`))) return;
+    await applyTag(S.books.map(b => b.id), S.group, false);
     S.group = null; renderLibrary();
   }
 });
