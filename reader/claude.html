@@ -76,6 +76,24 @@
   .continue .go { flex: none; background: var(--accent); color: #fff; border-radius: 999px; padding: 9px 16px; font-weight: 700; font-size: 14px; }
   .chips { display: flex; gap: 8px; margin: 18px 0 14px; overflow-x: auto; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
+  .book { position: relative; }
+  .book.stack .cover { margin: 8px 8px 0 0; box-shadow: 4px -4px 0 -1px var(--card), 4px -4px 0 0 var(--line), 8px -8px 0 -1px var(--card), 8px -8px 0 0 var(--line); }
+  .book .unsync { position: absolute; left: 4px; top: 4px; z-index: 1; background: rgba(0,0,0,.6); color: #fff; font-size: 9px; font-style: normal; padding: 2px 5px; border-radius: 4px; }
+  .book .tick { position: absolute; right: 6px; top: 6px; z-index: 1; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.25); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .book.sel .tick { background: var(--accent); }
+  .book.sel .tick::after { content: "✓"; color: #fff; font-size: 14px; font-weight: 800; position: absolute; inset: 0; display: grid; place-items: center; }
+  .book.sel .cover { outline: 3px solid var(--accent); outline-offset: 1px; }
+  #group-head { display: flex; align-items: center; gap: 12px; margin: 0 2px 14px; }
+  #group-head b { flex: 1; font-size: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #sel-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 2px; padding: 10px 12px calc(var(--bottom) + 10px); background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0,0,0,.08); }
+  #sel-bar span { flex: 1; font-size: 13px; color: var(--sub); white-space: nowrap; }
+  #sel-bar button { padding: 9px 11px; border-radius: 10px; font-size: 15px; color: var(--accent); white-space: nowrap; }
+  #sel-bar button[data-a="del"] { color: #b3402e; }
+  body.selecting #tabs, body.selecting .fab { display: none; }
+  #reader.pdf-mode #rd-scroll { touch-action: pan-x pan-y; }
+  #reader.pdf-mode.spread #rd-content { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 4px; max-width: 1500px; align-items: start; }
+  #reader.pdf-mode.spread .pdf-page { margin: 0; }
+  #reader.pdf-mode.spread .pdf-page:first-child { grid-column: 1 / -1; width: calc(50% - 2px); justify-self: center; }
   .sort-chip { margin-left: auto; color: var(--text) !important; }
   .sort-opt.on { color: var(--accent); font-weight: 700; }
   .sort-opt.on::after { content: "✓"; margin-left: auto; }
@@ -253,8 +271,12 @@
   .bm-go span { display: block; font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .bm-del { color: #c0392b; font-size: 14px; padding: 10px 6px; flex: none; }
   .toc-item { display: block; width: 100%; text-align: left; padding: 13px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
-  #lib-search { margin: 14px 0 0; }
-  #lib-search + .chips { margin-top: 12px; }
+  #lib-tools { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+  #lib-tools[hidden] { display: none; }
+  #lib-tools .search { flex: 1; min-width: 0; margin: 0; }
+  #lib-tools .chip { color: var(--text); padding: 11px 12px; border-radius: 12px; flex: none; }
+  body.selecting #sel-btn { background: var(--accent); color: #fff; }
+  #lib-tools + .chips { margin-top: 12px; }
   .find-res { display: block; width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.6; }
   .find-res small { display: block; color: var(--sub); font-size: 12px; margin-bottom: 2px; }
   .find-res mark, #rd-content mark.find-hit { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
@@ -327,8 +349,13 @@
     <button class="ring" id="goal-ring" aria-label="今日阅读"></button>
   </header>
   <div id="continue"></div>
-  <input class="search" id="lib-search" type="search" placeholder="搜索书名或作者" hidden />
+  <div id="lib-tools" hidden>
+    <input class="search" id="lib-search" type="search" placeholder="搜索书名或作者" />
+    <button class="chip" id="sort-btn">⇅ 默认</button>
+    <button class="chip" id="sel-btn">选择</button>
+  </div>
   <div class="chips" id="chips"></div>
+  <div id="group-head" hidden></div>
   <div class="grid" id="grid"></div>
   <div class="empty" id="lib-empty" hidden>
     <b>📚</b>书架还是空的<br />点右下角 <strong>+</strong> 导入电子书（TXT / EPUB / PDF / ZIP）<br />或者添加一本纸质书来记录进度
@@ -470,6 +497,11 @@
       <button data-v="1">自动裁掉</button><button data-v="0">保留原样</button>
     </div>
   </div>
+  <div class="opt-row pdf-only"><span>双页</span>
+    <div class="zooms" id="s-spread">
+      <button data-v="1">横屏时并排两页</button><button data-v="0">始终单页</button>
+    </div>
+  </div>
   <div class="opt-row"><span>翻页</span>
     <div class="zooms" id="s-turn">
       <button data-v="slide">平移动画</button><button data-v="scroll">滚动</button><button data-v="none">无动画</button>
@@ -523,6 +555,7 @@
   <div class="seg" id="bmn-status"></div>
   <button class="action" id="bmn-open"><b>📖</b><div>打开阅读</div></button>
   <button class="action" id="bmn-detail"><b>ⓘ</b><div>查看详情</div></button>
+  <button class="action" id="bmn-group"><b>🗂</b><div>放进分组…</div></button>
   <button class="action ai-only" id="bmn-ai"><b>✦</b><div>问 Claude 关于这本书<small>聊内容、回顾笔记、找类似的书</small></div></button>
   <button class="action" id="bmn-del" style="color:#b3402e"><b>🗑</b><div>删除这本书</div></button>
 </div></div>
@@ -543,10 +576,33 @@
   </div>
 </div></div>
 
+<div id="sel-bar" hidden>
+  <span id="sel-count">已选 0 本</span>
+  <button data-a="all">全选</button><button data-a="group">分组</button><button data-a="status">状态</button><button data-a="del">删除</button><button data-a="done"><b>完成</b></button>
+</div>
+
+<div class="sheet-wrap" id="sh-group"><div class="sheet"><div class="grip"></div>
+  <h3 id="grp-title">放进分组</h3>
+  <div id="grp-list"></div>
+  <label class="field" style="margin-top:14px"><span id="grp-label">新建一个分组</span><input id="grp-name" maxlength="40" placeholder="分组名称，比如：蔡志忠漫画" /></label>
+  <button class="btn" id="grp-ok">放进这个新分组</button>
+  <button class="btn ghost" id="grp-out">移出分组</button>
+</div></div>
+
+<div class="sheet-wrap" id="sh-bstatus"><div class="sheet"><div class="grip"></div>
+  <h3>把选中的书标为</h3>
+  <div id="bst-list">
+    <button class="action" data-s="want"><b>🔖</b><div>想读</div></button>
+    <button class="action" data-s="reading"><b>📖</b><div>在读</div></button>
+    <button class="action" data-s="done"><b>✅</b><div>读完</div></button>
+  </div>
+</div></div>
+
 <div id="listen-bar" hidden>
   <span id="lb-label">朗读中</span>
   <button id="lb-pause" aria-label="暂停">❚❚</button>
   <button id="lb-rate" aria-label="语速">1.0×</button>
+  <button id="lb-sleep" aria-label="定时关闭">⏱</button>
   <button id="lb-stop" aria-label="停止">✕</button>
 </div>
 
@@ -787,7 +843,7 @@ const SETTINGS_KEY = 'reading-app-settings';
 let savedSettings = {};
 try { savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch {}
 const settings = Object.assign({ fontSize: 19, lineHeight: 1.85, theme: 'sepia', font: 'serif', goal: 30, turnAnim: 'slide', ttsRate: 1 }, savedSettings);
-const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} };
+const saveSettings = () => { settings._at = Date.now(); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} pushSettings(); };
 
 function newBook(fields) {
   return Object.assign({
@@ -1104,8 +1160,17 @@ async function parsePdf(buf, filename) {
     cover = c.toDataURL('image/jpeg', 0.8);
   } catch {}
   const pageCount = doc.numPages;
+  let scanned = false;
+  try {
+    let any = false;
+    for (const n of new Set([1, Math.min(pageCount, 5), Math.ceil(pageCount / 2)])) {
+      const tc = await (await doc.getPage(n)).getTextContent();
+      if (tc.items.some(it => it.str && it.str.trim())) { any = true; break; }
+    }
+    scanned = !any;
+  } catch {}
   doc.destroy();
-  return { title: filename.replace(/\.[^.]+$/, '').trim(), author, cover, pageCount, aspect };
+  return { title: filename.replace(/\.[^.]+$/, '').trim(), author, cover, pageCount, aspect, scanned };
 }
 
 /* =========================================================
@@ -1174,7 +1239,7 @@ async function importZip(file, buf, hash) {
     let ok = 0, dup = 0;
     for (const n of books) {
       const bytes = await z.read(n);
-      const r = bytes && await importFile(new File([bytes], baseName(n)), true);
+      const r = bytes && await importFile(new File([bytes], baseName(n)), true, books.length > 1 ? file.name.replace(/\.[^.]+$/, '').trim().slice(0, 40) : '');
       if (r === 'dup') dup++; else if (r) ok++;
     }
     const bad = books.length - ok - dup;
@@ -1209,7 +1274,7 @@ async function importZip(file, buf, hash) {
 /* =========================================================
    导入
    ========================================================= */
-async function importFile(file, inZip = false) {
+async function importFile(file, inZip = false, group = '') {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   toast('正在导入《' + file.name.replace(/\.[^.]+$/, '') + '》…', 0);
   try {
@@ -1223,6 +1288,8 @@ async function importFile(file, inZip = false) {
       const p = await parsePdf(buf, file.name);
       const book = newBook({ type: 'file', format: 'pdf', title: p.title, author: p.author, cover: p.cover, status: 'want', fileHash: hash });
       book.pageCount = p.pageCount;
+      if (p.scanned) book.scanned = true;
+      if (group) book.group = group;
       const old = findDup(hash, 'pdf', p.title, p.pageCount);
       if (old) { if (!inZip) toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
       book.pageAspect = p.aspect;
@@ -1238,6 +1305,7 @@ async function importFile(file, inZip = false) {
     const old = findDup(hash, format, parsed.title, parsed.chapters.length);
     if (old) { if (!inZip) toast(`《${old.title}》已经在书架上了`, 3000); return 'dup'; }
     const book = newBook({ type: 'file', format, title: parsed.title, author: parsed.author, cover: parsed.cover, status: 'want', fileHash: hash });
+    if (group) book.group = group;
     book.chapterCount = parsed.chapters.length;
     await saveContent(book, parsed.chapters);
     await saveBook(book);
@@ -1312,22 +1380,52 @@ async function renderLibrary() {
 
   const key = SORTS[settings.libSort] ? settings.libSort : 'default';
   const lq = $('#lib-search').value.trim().toLowerCase();
-  const list = S.books.filter(b => (S.filter === 'all' || b.status === S.filter) && (!lq || `${b.title} ${b.author || ''}`.toLowerCase().includes(lq))).sort(SORTS[key].cmp);
-  if (settings.libSortRev) list.reverse();
-  $('#chips').insertAdjacentHTML('beforeend', `<button class="chip sort-chip" id="sort-btn">⇅ ${SORTS[key].short}${settings.libSortRev ? ' ↺' : ''}</button>`);
-  $('#grid').innerHTML = list.map(b => `
-    <button class="book" data-id="${b.id}">
+  if (S.group && !S.books.some(b => b.group === S.group)) S.group = null;
+  const list = S.books.filter(b => (S.filter === 'all' || b.status === S.filter) && (!S.group || b.group === S.group) && (!lq || `${b.title} ${b.author || ''} ${b.group || ''}`.toLowerCase().includes(lq)));
+  if (S.group) list.sort(SORTS.title.cmp);
+  else { list.sort(SORTS[key].cmp); if (settings.libSortRev) list.reverse(); }
+  S.shown = list.map(b => b.id);
+  $('#sort-btn').textContent = `⇅ ${SORTS[key].short}${settings.libSortRev ? ' ↺' : ''}`;
+  $('#sel-btn').textContent = S.sel ? '取消' : '选择';
+  $('#group-head').hidden = !S.group;
+  if (S.group) $('#group-head').innerHTML = `<button class="link" id="g-back">‹ 全部</button><b>${esc(S.group)} · ${list.length} 本</b><button class="link" id="g-rename">改名</button><button class="link" id="g-dissolve">解散</button>`;
+  if (S.sel) $('#sel-count').textContent = `已选 ${S.sel.size} 本`;
+  const unsynced = b => cloud && b.type === 'file' && !b.contentAsset && !b.contentParts;
+  const tile = b => `
+    <button class="book ${S.sel?.has(b.id) ? 'sel' : ''}" data-id="${b.id}">
+      ${S.sel ? '<i class="tick"></i>' : ''}${unsynced(b) ? '<em class="unsync">未同步</em>' : ''}
       ${coverHTML(b)}
       <div class="t">${esc(b.title)}</div>
       ${b.status === 'want' ? '<div class="muted" style="font-size:11px">想读</div>' : `<div class="bar"><i style="width:${progressOf(b) * 100}%"></i></div>`}
-    </button>`).join('');
+    </button>`;
+  const flat = S.group || lq || S.sel, seen = new Set(), tiles = [];
+  for (const b of list) {
+    if (!flat && b.group) {
+      if (seen.has(b.group)) continue;
+      seen.add(b.group);
+      const members = list.filter(x => x.group === b.group);
+      if (members.length > 1) {
+        const top = members.slice().sort(SORTS.title.cmp)[0], reading = members.filter(x => x.status === 'reading').length;
+        tiles.push(`
+    <button class="book stack" data-group="${esc(b.group)}">
+      ${coverHTML(top)}
+      <div class="t">${esc(b.group)}</div>
+      <div class="muted" style="font-size:11px">${members.length} 本${reading ? ` · 在读 ${reading}` : ''}</div>
+    </button>`);
+        continue;
+      }
+    }
+    tiles.push(tile(b));
+  }
+  $('#grid').innerHTML = tiles.join('');
   $('#lib-empty').hidden = S.books.length > 0;
-  $('#lib-search').hidden = S.books.length < 2;
+  $('#lib-tools').hidden = S.books.length < 2;
   if (lq && !list.length) $('#grid').innerHTML = `<div class="empty" style="grid-column:1/-1">没有找到「${esc(lq)}」相关的书</div>`;
 }
 $('#lib-search').addEventListener('input', () => renderLibrary());
+$('#sort-btn').addEventListener('click', () => openSort());
+$('#sel-btn').addEventListener('click', () => S.sel ? exitSelect() : enterSelect());
 $('#chips').addEventListener('click', e => {
-  if (e.target.closest('#sort-btn')) { openSort(); return; }
   const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; renderLibrary(); }
 });
 /* ---------- 书架排序 ---------- */
@@ -1362,13 +1460,17 @@ $('#sort-dir').addEventListener('click', e => {
 });
 $('#grid').addEventListener('click', e => {
   if (longPress?.fired) { longPress = null; return; }
-  const b = e.target.closest('[data-id]'); if (b) openDetail(b.dataset.id);
+  const g = e.target.closest('[data-group]');
+  if (g) { S.group = g.dataset.group; renderLibrary(); window.scrollTo(0, 0); return; }
+  const b = e.target.closest('[data-id]'); if (!b) return;
+  if (S.sel) { S.sel.has(b.dataset.id) ? S.sel.delete(b.dataset.id) : S.sel.add(b.dataset.id); renderLibrary(); return; }
+  openDetail(b.dataset.id);
 });
 // 长按封面：弹出快捷菜单
 let longPress = null;
 function endPress() { if (longPress) { clearTimeout(longPress.t); longPress.el.classList.remove('pressing'); if (!longPress.fired) longPress = null; } }
 $('#grid').addEventListener('pointerdown', e => {
-  const b = e.target.closest('.book'); if (!b || e.button > 0) return;
+  const b = e.target.closest('.book'); if (!b || e.button > 0 || !b.dataset.id || S.sel) return;
   longPress = { el: b, x: e.clientX, y: e.clientY, fired: false };
   b.classList.add('pressing');
   longPress.t = setTimeout(() => { longPress.fired = true; b.classList.remove('pressing'); openBookMenu(b.dataset.id); }, 480);
@@ -1378,6 +1480,7 @@ $('#grid').addEventListener('pointermove', e => { if (longPress && !longPress.fi
 $('#grid').addEventListener('contextmenu', e => {
   const b = e.target.closest('.book'); if (!b) return;
   e.preventDefault();
+  if (!b.dataset.id || S.sel) return;
   if (!$('#sh-bookmenu').classList.contains('open')) openBookMenu(b.dataset.id);
 });
 $('#continue').addEventListener('click', e => {
@@ -1448,7 +1551,7 @@ async function renderDetail() {
       <div style="min-width:0">
         <h2>${esc(b.title)}</h2>
         <div class="muted">${esc(b.author || '作者未知')}</div>
-        <div class="muted" style="margin-top:6px;font-size:12px">${b.type === 'file' ? (b.format === 'images' ? '图片书' : (b.format || '').toUpperCase() + ' 电子书') + (b.pageCount ? ` · ${b.pageCount} 页` : b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
+        <div class="muted" style="margin-top:6px;font-size:12px">${b.group ? `分组：${esc(b.group)} · ` : ''}${b.type === 'file' ? (b.format === 'images' ? '图片书' : (b.format || '').toUpperCase() + ' 电子书') + (b.pageCount ? ` · ${b.pageCount} 页` : b.chapterCount ? ` · ${b.chapterCount} 章` : '') : '纸质书' + (b.totalPages ? ` · ${b.totalPages} 页` : '')}</div>
         <div class="stars" id="d-stars" style="margin-top:10px">${[1, 2, 3, 4, 5].map(i => `<button data-r="${i}" class="${b.rating >= i ? 'on' : ''}">★</button>`).join('')}</div>
       </div>
     </div>
@@ -1469,7 +1572,10 @@ async function renderDetail() {
       <button class="link" id="d-note">＋ 写笔记</button>
     </div>
     <div class="card note-group">${notes.length ? notes.map(noteHTML).join('') : '<div class="empty" style="padding:24px">还没有笔记<br /><small>阅读时长按选中文字，就能保存摘抄</small></div>'}</div>
-    <button class="btn ghost ai-only" id="d-ai" style="margin-top:24px">✦ 问 Claude 关于这本书</button>
+    ${b.type === 'file' && (b.format === 'images' || b.scanned) ? ((b.ocrCount || 0) >= (b.pageCount || 1)
+      ? '<div class="muted" style="margin-top:20px;font-size:13px;text-align:center">扫描版 · 全书文字已识别 ✓ 可以搜索和听书</div>'
+      : `<button class="btn ghost ai-only" id="d-ocr" style="margin-top:24px">✦ 识别文字<small style="display:block;font-weight:400;font-size:12px;opacity:.8">${b.ocrCount ? `已识别 ${b.ocrCount} / ${b.pageCount} 页，点这里继续` : '扫描版：识别后就能搜索和听书'}</small></button>`) : ''}
+    <button class="btn ghost ai-only" id="d-ai" style="margin-top:12px">✦ 问 Claude 关于这本书</button>
     <button class="btn danger" id="d-del" style="margin-top:12px">删除这本书</button>`;
 
   $('#d-back').onclick = () => goTab(S.tab);
@@ -1492,10 +1598,17 @@ async function renderDetail() {
   $('#d-note').onclick = () => openNoteEditor({ bookId: b.id });
   $$('#v-detail .note').forEach(el => el.onclick = () => openNoteEditor(notes.find(n => n.id === el.dataset.id)));
   $('#d-ai').onclick = () => aiOpen(b.id);
+  if ($('#d-ocr')) $('#d-ocr').onclick = async () => { await openReader(b.id); if (R.book) setTimeout(openFind, 600); };
   $('#d-del').onclick = () => deleteBook(b);
 }
 async function deleteBook(b) {
   if (!(await ask(`确定删除《${b.title}》吗？\n这本书的笔记也会一起删除，无法恢复。`))) return false;
+  await removeBook(b);
+  toast('已删除');
+  goTab(S.tab);
+  return true;
+}
+async function removeBook(b) {
   const notes = (await DB.all('notes')).filter(n => n.bookId === b.id);
   await DB.del('books', b.id);
   try { await LocalDB.del('contents', b.id); } catch {}
@@ -1504,9 +1617,7 @@ async function deleteBook(b) {
   for (const n of notes) await DB.del('notes', n.id);
   S.books = S.books.filter(x => x.id !== b.id);
   delete AI.chats[b.id];
-  toast('已删除');
-  goTab(S.tab);
-  return true;
+  Misc.del('chat-' + b.id);
 }
 
 /* ---------- 纸质书：记录阅读 ---------- */
@@ -1983,6 +2094,14 @@ function applyZoom() {
   const z = settings.pdfZoom || 1;
   $('#reader').style.setProperty('--pdf-zoom', z);
   $('#reader').classList.toggle('zoomed', z > 1);
+  $('#reader').classList.toggle('spread', !!R.isPdf && settings.pdfSpread !== false && z === 1 && window.innerWidth >= 900 && window.innerWidth > window.innerHeight && (R.pageEls?.length || 0) > 2);
+  let mw = '';
+  if ($('#reader').classList.contains('spread')) {
+    const [aw, ah] = (R.book.pageAspect || '1 / 1.414').split('/').map(Number);
+    mw = Math.max(700, Math.round((window.innerHeight - 104) * 2 * aw / ah) + 4) + 'px';
+  }
+  $('#rd-content').style.maxWidth = mw;
+  $$('#s-spread button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === (settings.pdfSpread !== false)));
   $$('#s-zoom button').forEach(b => b.classList.toggle('on', +b.dataset.v === z));
   $$('#s-enh button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === (settings.pdfEnhance !== false)));
   $$('#s-crop button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === (settings.pdfCrop !== false)));
@@ -2116,7 +2235,7 @@ sc.addEventListener('touchend', e => {
   $('#reader').classList.add('hide-bars');
   const dir = dx < 0 ? 1 : -1;
   if (R.isPdf) {
-    const { page: p } = pdfPos(), target = clamp(p + dir, 1, R.pageEls.length);
+    const { page: p } = pdfPos(), target = pdfStep(dir);
     if (target !== p) { goPdfPage(target); animTurn(dir); }
   } else page(dir);
 }, { passive: true });
@@ -2128,16 +2247,24 @@ sc.addEventListener('click', e => {
   if (bars) { $('#reader').classList.add('hide-bars'); return; }
   if (x < 0.25) page(-1);
   else if (x > 0.75) page(1);
+  else if (R.isPdf) {
+    // 中间：单击显示工具栏，双击放大 / 还原
+    if (Date.now() - lastTap < 300) {
+      clearTimeout(tapT); lastTap = 0;
+      setPdfZoom((settings.pdfZoom || 1) > 1 ? 1 : 2, zoomAnchor(e.clientX, e.clientY));
+    } else { lastTap = Date.now(); tapT = setTimeout(() => $('#reader').classList.remove('hide-bars'), 300); }
+  }
   else $('#reader').classList.remove('hide-bars');
 });
+let lastTap = 0, tapT;
 // iPad 外接键盘：方向键 / 空格翻页，左右键换章，Esc 返回
 document.addEventListener('keydown', e => {
   if (!R.book || $('#reader').hidden || $('.sheet-wrap.open') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   const k = e.key;
   if (k === ' ' || k === 'PageDown' || k === 'ArrowDown') { e.preventDefault(); page(e.shiftKey && k === ' ' ? -1 : 1); }
   else if (k === 'PageUp' || k === 'ArrowUp') { e.preventDefault(); page(-1); }
-  else if (k === 'ArrowRight') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfPos().page + 1); else if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); }
-  else if (k === 'ArrowLeft') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfPos().page - 1); else if (R.ch > 0) renderChapter(R.ch - 1, 0); }
+  else if (k === 'ArrowRight') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfStep(1)); else if (R.ch < R.chapters.length - 1) renderChapter(R.ch + 1, 0); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); if (R.isPdf) goPdfPage(pdfStep(-1)); else if (R.ch > 0) renderChapter(R.ch - 1, 0); }
   else if (k === 'Escape') closeReader(false);
   else if (k === 'b' || k === 'B') $('#rd-bm').click();
   else if ((k === 'l' || k === 'L') && document.body.classList.contains('has-listen')) $('#rd-listen').click();
@@ -2150,7 +2277,7 @@ window.addEventListener('resize', () => {
   const r = R.book.pos?.ratio || 0, pp = R.book.pos;
   clearTimeout(resizeT);
   resizeT = setTimeout(() => {
-    if (R.isPdf) { goPdfPage(pp.page, pp.frac); rerenderPdf(); return; }
+    if (R.isPdf) { applyZoom(); goPdfPage(pp.page, pp.frac); rerenderPdf(); return; }
     sc.scrollTop = r * (sc.scrollHeight - sc.clientHeight); updateProgress();
   }, 150);
 });
@@ -2177,7 +2304,7 @@ async function closeReader(toDetail = false) {
   const id = R.book?.id;
   R.book = null;
   $('#rd-mark').hidden = true;
-  if (R.isPdf) { pdfObs?.disconnect(); R.pageEls?.forEach(unrenderPdfPage); R.pdf?.destroy(); R.pdf = null; R.isPdf = false; $('#rd-content').innerHTML = ''; }
+  if (R.isPdf) { pdfObs?.disconnect(); R.pageEls?.forEach(unrenderPdfPage); R.pdf?.destroy(); R.pdf = null; R.isPdf = false; $('#rd-content').innerHTML = ''; $('#rd-content').style.maxWidth = ''; $('#reader').classList.remove('spread'); }
   $('#reader').hidden = true;
   $('#rd-selbar').hidden = true;
   if (L.on && L.src === 'book') stopListen();
@@ -2314,7 +2441,7 @@ document.addEventListener('selectionchange', () => {
   else $('#rd-selbar').hidden = true;
 });
 $('#rd-selbar').addEventListener('pointerdown', e => e.preventDefault());
-$('#rd-selbar').addEventListener('click', e => {
+$('#rd-selbar').addEventListener('click', async e => {
   const btn = e.target.closest('[data-a]'); if (!btn) return;
   const quote = R.sel;
   getSelection().removeAllRanges();
@@ -2323,11 +2450,11 @@ $('#rd-selbar').addEventListener('click', e => {
   if (!sampleNS && ['ask', 'explain', 'translate'].includes(a)) { copyForDuet(R.book.id, quote, a); return; }
   if (a === 'note') openNoteEditor({ bookId: R.book.id, quote, chapter: R.isPdf ? pdfPos().page : R.ch, chapterTitle: curLabel() });
   else if (a === 'listen') speakText(quote, '朗读选中文字');
-  else if (a === 'ask') { aiOpen(R.book.id); setAiQuote(quote); setTimeout(() => $('#ai-text').focus(), 300); }
-  else if (a === 'explain') { aiOpen(R.book.id); aiSend('请解释这段文字的意思；如果有古文、典故、难词或言外之意，请一并说明，并联系上下文。', { quote, display: '解释这段', deep: true }); }
+  else if (a === 'ask') { aiOpen(R.book.id).then(() => { setAiQuote(quote); setTimeout(() => $('#ai-text').focus(), 300); }); }
+  else if (a === 'explain') { await aiOpen(R.book.id); aiSend('请解释这段文字的意思；如果有古文、典故、难词或言外之意，请一并说明，并联系上下文。', { quote, display: '解释这段', deep: true }); }
   else if (a === 'translate') {
     const zh = (quote.match(/[\u4e00-\u9fff]/g) || []).length > quote.length * 0.3;
-    aiOpen(R.book.id);
+    await aiOpen(R.book.id);
     aiSend(zh ? '把这段翻译成英文；如果是古文，先译成现代白话，再给英文。最后用一两句点出翻译难点。' : '把这段翻译成通顺的简体中文，最后用一两句点出值得注意的词或表达。', { quote, display: zh ? '翻译成英文' : '翻译成中文' });
   }
 });
@@ -2536,8 +2663,9 @@ function copyForDuet(bookId, quote, kind) {
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(done, fallback); else fallback();
 }
 
-function aiOpen(bookId) {
+async function aiOpen(bookId) {
   if (!sampleNS) { copyForDuet(bookId, '', 'ask'); return; }
+  if (!AI.chats[bookId]) { const saved = await Misc.get('chat-' + bookId); AI.chats[bookId] ||= Array.isArray(saved?.msgs) ? saved.msgs : []; }
   if (AI.bookId !== bookId) { AI.ctl?.abort(); AI.quote = ''; }
   AI.bookId = bookId;
   const b = S.books.find(x => x.id === bookId);
@@ -2570,8 +2698,14 @@ function renderAiChips() {
     : R.isPdf
       ? [['讲讲这一页', {}], ['总结最近几页', { full: true, deep: true }], ['这里的人物和关系', {}], ['有什么值得注意的细节？', {}]]
       : [['总结这一章', { full: true, deep: true }], ['这一段在讲什么？', {}], ['帮我梳理人物/概念', { full: true }], ['出 3 道题考考我', { full: true }]];
-  $('#ai-chips').innerHTML = chips.map(([t], i) => `<button data-i="${i}">${esc(t)}</button>`).join('');
-  $('#ai-chips').onclick = e => { const c = e.target.closest('[data-i]'); if (c) { const [t, o] = chips[+c.dataset.i]; aiSend(t, o); } };
+  $('#ai-chips').innerHTML = chips.map(([t], i) => `<button data-i="${i}">${esc(t)}</button>`).join('') + (aiChat().length ? '<button data-clear style="color:var(--sub)">🗑 清空聊天记录</button>' : '');
+  $('#ai-chips').onclick = async e => {
+    if (e.target.closest('[data-clear]')) {
+      if (AI.busy || !(await ask('清空这本书和 Claude 的聊天记录吗？'))) return;
+      AI.chats[AI.bookId] = []; saveChat(AI.bookId); renderAiChips(); renderAi(); return;
+    }
+    const c = e.target.closest('[data-i]'); if (c) { const [t, o] = chips[+c.dataset.i]; aiSend(t, o); }
+  };
 }
 
 function renderAi() {
@@ -2661,6 +2795,8 @@ async function aiSend(question, opts = {}) {
     }
     update();
   } finally {
+    saveChat(bookId);
+    if (AI.bookId === bookId) renderAiChips();
     if (AI.ctl === ctl) { AI.busy = false; AI.ctl = null; setSendBtn(); }
   }
 }
@@ -2795,6 +2931,7 @@ function stopListen(silent) {
   $$('#rd-content .tts-on').forEach(x => x.classList.remove('tts-on'));
   $('#listen-bar').hidden = true;
   $('#rd-listen').classList.remove('on');
+  clearSleep();
 }
 function finishListen() {
   const scanned = L.scanned, src = L.src;
@@ -3063,6 +3200,7 @@ async function isScannedBook() {
     let any = false;
     for (const p of probe) if (await pageLayerText(p)) { any = true; break; }
     R.scanned = !any;
+    if (R.scanned && !R.book.scanned) { R.book.scanned = true; saveBook(R.book); }
   }
   return R.scanned;
 }
@@ -3147,6 +3285,233 @@ $('#ocr-btn').addEventListener('click', () => {
   setTimeout(updateOcrUI, 50);
 });
 
+
+/* =========================================================
+   分组（系列）与多选
+   ========================================================= */
+const groupNames = () => [...new Set(S.books.map(b => b.group).filter(Boolean))].sort(zhCmp);
+async function applyGroup(ids, name) {
+  for (const id of ids) {
+    const b = S.books.find(x => x.id === id); if (!b) continue;
+    if (name) b.group = name; else delete b.group;
+    await saveBook(b);
+  }
+}
+let grpCtx = null;
+function openGroupSheet(ctx) {
+  grpCtx = ctx;
+  const rename = ctx.mode === 'rename';
+  $('#grp-title').textContent = rename ? '给分组改名' : `把 ${ctx.ids.length} 本书放进分组`;
+  $('#grp-list').innerHTML = rename ? '' : groupNames().map(n => `<button class="action" data-n="${esc(n)}"><b>🗂</b><div>${esc(n)}<small>${S.books.filter(b => b.group === n).length} 本</small></div></button>`).join('');
+  $('#grp-label').textContent = rename ? '新的名字' : '新建一个分组';
+  $('#grp-name').value = rename ? ctx.name : '';
+  $('#grp-ok').textContent = rename ? '改名' : '放进这个新分组';
+  $('#grp-out').hidden = rename || !ctx.ids.some(id => S.books.find(b => b.id === id)?.group);
+  openSheet('sh-group');
+}
+async function finishGroup(name) {
+  const ctx = grpCtx; closeSheet('sh-group');
+  if (ctx.mode === 'rename') {
+    await applyGroup(S.books.filter(b => b.group === ctx.name).map(b => b.id), name);
+    S.group = name;
+  } else {
+    await applyGroup(ctx.ids, name);
+    toast(name ? `已放进「${name}」` : '已移出分组');
+  }
+  exitSelect();
+}
+$('#grp-list').addEventListener('click', e => { const a = e.target.closest('[data-n]'); if (a) finishGroup(a.dataset.n); });
+$('#grp-ok').addEventListener('click', () => { const n = $('#grp-name').value.trim().slice(0, 40); if (!n) { toast('先写一个分组名称'); return; } finishGroup(n); });
+$('#grp-out').addEventListener('click', () => finishGroup(''));
+$('#group-head').addEventListener('click', async e => {
+  const id = e.target.closest('button')?.id;
+  if (id === 'g-back') { S.group = null; exitSelect(); }
+  else if (id === 'g-rename') openGroupSheet({ mode: 'rename', name: S.group });
+  else if (id === 'g-dissolve') {
+    if (!(await ask(`解散分组「${S.group}」吗？\n里面的书不会被删除，只是不再叠在一起。`))) return;
+    await applyGroup(S.books.filter(b => b.group === S.group).map(b => b.id), '');
+    S.group = null; renderLibrary();
+  }
+});
+
+function enterSelect() { S.sel = new Set(); document.body.classList.add('selecting'); $('#sel-bar').hidden = false; renderLibrary(); }
+function exitSelect() { S.sel = null; document.body.classList.remove('selecting'); $('#sel-bar').hidden = true; renderLibrary(); }
+$('#sel-bar').addEventListener('click', async e => {
+  const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+  if (a === 'done') { exitSelect(); return; }
+  if (a === 'all') {
+    const all = S.shown.every(id => S.sel.has(id));
+    S.sel = new Set(all ? [] : S.shown);
+    renderLibrary(); return;
+  }
+  const ids = [...S.sel];
+  if (!ids.length) { toast('先点选几本书'); return; }
+  if (a === 'group') openGroupSheet({ mode: 'assign', ids });
+  else if (a === 'status') openSheet('sh-bstatus');
+  else if (a === 'del') {
+    if (!(await ask(`确定删除选中的 ${ids.length} 本书吗？\n它们的笔记也会一起删除，无法恢复。`))) return;
+    toast('正在删除…', 0);
+    for (const id of ids) { const b = S.books.find(x => x.id === id); if (b) await removeBook(b); }
+    toast(`已删除 ${ids.length} 本`);
+    exitSelect();
+  }
+});
+$('#bst-list').addEventListener('click', async e => {
+  const s = e.target.closest('[data-s]'); if (!s || !S.sel) return;
+  closeSheet('sh-bstatus');
+  for (const id of S.sel) { const b = S.books.find(x => x.id === id); if (b) { setStatus(b, s.dataset.s); await saveBook(b); } }
+  toast(`已把 ${S.sel.size} 本标为「${STATUS[s.dataset.s]}」`);
+  exitSelect();
+});
+$('#bmn-group').addEventListener('click', () => { closeSheet('sh-bookmenu'); openGroupSheet({ mode: 'assign', ids: [menuBook.id] }); });
+
+/* =========================================================
+   聊天记录和设置：存到云端，另一台设备也能看到
+   ========================================================= */
+const Misc = {
+  cache: new Map(),
+  ref: id => cloud.db.doc(cloud.base + 'misc').collection('items').doc(id),
+  async get(id) {
+    if (Misc.cache.has(id)) return copy(Misc.cache.get(id));
+    try { return (await LocalDB.get('contents', 'misc:' + id))?.v; } catch { return undefined; }
+  },
+  async put(id, v) {
+    v = copy(v);
+    Misc.cache.set(id, v);
+    try { await LocalDB.put('contents', { id: 'misc:' + id, v }); } catch {}
+    if (cloud) { try { await Misc.ref(id).set(v); } catch (e) { console.warn('misc', e); } }
+  },
+  async del(id) {
+    Misc.cache.delete(id);
+    try { await LocalDB.del('contents', 'misc:' + id); } catch {}
+    if (cloud) { try { await Misc.ref(id).delete(); } catch {} }
+  },
+};
+function initMisc() {
+  if (!cloud) return;
+  try {
+    cloud.db.doc(cloud.base + 'misc').collection('items').onSnapshot(snap => {
+      for (const d of snap.docs) Misc.cache.set(d.id, copy(d.data()));
+      applyRemoteSettings();
+    }, e => console.warn('misc', e));
+  } catch (e) { console.warn('misc', e); }
+}
+const SYNC_KEYS = ['fontSize', 'lineHeight', 'theme', 'font', 'goal', 'turnAnim', 'ttsRate', 'libSort', 'libSortRev', 'pdfEnhance', 'pdfCrop', 'pdfSpread'];
+let settingsT;
+function pushSettings() {
+  clearTimeout(settingsT);
+  settingsT = setTimeout(() => {
+    const v = { updatedAt: settings._at };
+    for (const k of SYNC_KEYS) if (settings[k] !== undefined) v[k] = settings[k];
+    Misc.put('settings', v);
+  }, 1500);
+}
+function applyRemoteSettings() {
+  const r = Misc.cache.get('settings');
+  if (!r || !(r.updatedAt > (settings._at || 0))) return;
+  for (const k of SYNC_KEYS) if (r[k] !== undefined) settings[k] = r[k];
+  settings._at = r.updatedAt;
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+  applyReaderSettings();
+  if (R.book && R.isPdf) applyZoom();
+  if ($('#reader').hidden && !$('#v-library').hidden && !$('.sheet-wrap.open')) renderLibrary();
+}
+function saveChat(bookId) {
+  const msgs = (AI.chats[bookId] || []).filter(m => !m.wait && !m.err && m.content).slice(-40)
+    .map(m => ({ role: m.role, content: m.content.slice(0, 6000), display: m.display, quote: m.quote?.slice(0, 2000), note: m.note }));
+  return msgs.length ? Misc.put('chat-' + bookId, { msgs, updatedAt: Date.now() }) : Misc.del('chat-' + bookId);
+}
+
+/* =========================================================
+   PDF / 漫画：双指缩放、双击放大、双页、听书定时
+   ========================================================= */
+let pinch = null, zoomT;
+const touchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+function zoomAnchor(cx, cy) {
+  const r = $('#rd-content').getBoundingClientRect();
+  return { cx, cy, fx: (cx - r.left) / r.width, fy: (cy - r.top) / r.height };
+}
+function setPdfZoom(z, a) {
+  z = clamp(Math.round(z * 20) / 20, 1, 4);
+  if (z < 1.08) z = 1;
+  if (z === (settings.pdfZoom || 1)) return;
+  const wasSpread = $('#reader').classList.contains('spread'), pos = pdfPos();
+  settings.pdfZoom = z;
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+  applyZoom();
+  if (wasSpread || $('#reader').classList.contains('spread')) goPdfPage(pos.page, pos.frac);
+  else {
+    const r = $('#rd-content').getBoundingClientRect();
+    sc.scrollLeft += r.left + a.fx * r.width - a.cx;
+    sc.scrollTop += r.top + a.fy * r.height - a.cy;
+    updateProgress();
+  }
+  clearTimeout(zoomT);
+  zoomT = setTimeout(() => { if (R.book && R.isPdf) rerenderPdf(); }, 250);
+}
+sc.addEventListener('touchstart', e => {
+  if (!R.isPdf || e.touches.length !== 2) return;
+  const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+  const c = $('#rd-content'), r = c.getBoundingClientRect();
+  pinch = Object.assign(zoomAnchor(cx, cy), { d: touchDist(e.touches) || 1, z0: settings.pdfZoom || 1, k: 1 });
+  c.style.transformOrigin = `${cx - r.left}px ${cy - r.top}px`;
+}, { passive: true });
+sc.addEventListener('touchmove', e => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  pinch.k = clamp(touchDist(e.touches) / pinch.d, 1 / pinch.z0, 4 / pinch.z0);
+  $('#rd-content').style.transform = `scale(${pinch.k})`;
+}, { passive: false });
+function endPinch() {
+  if (!pinch) return;
+  const p = pinch; pinch = null;
+  const c = $('#rd-content');
+  c.style.transform = c.style.transformOrigin = '';
+  if (R.book && R.isPdf) setPdfZoom(p.z0 * p.k, p);
+}
+sc.addEventListener('touchend', endPinch);
+sc.addEventListener('touchcancel', endPinch);
+document.addEventListener('gesturestart', e => { if (R.book && R.isPdf && !$('#reader').hidden) e.preventDefault(); });
+// 双页模式下，翻到上一排 / 下一排
+function pdfStep(dir) {
+  const els = R.pageEls, i = pdfPos().page - 1;
+  if (!$('#reader').classList.contains('spread')) return clamp(i + 1 + dir, 1, els.length);
+  const top = els[i].offsetTop;
+  let j = i;
+  while (j + dir >= 0 && j + dir < els.length && els[j].offsetTop === top) j += dir;
+  if (els[j].offsetTop === top) return i + 1;
+  const t2 = els[j].offsetTop;
+  while (j > 0 && els[j - 1].offsetTop === t2) j--;
+  return j + 1;
+}
+$('#s-spread').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b || !R.isPdf) return;
+  const pos = pdfPos();
+  settings.pdfSpread = b.dataset.v === '1'; saveSettings(); applyZoom();
+  requestAnimationFrame(() => { goPdfPage(pos.page, pos.frac); rerenderPdf(); });
+});
+
+// 听书定时关闭
+const SLEEP_STEPS = [0, 15, 30, 60];
+function updateSleepLabel() {
+  const left = L.sleepAt ? Math.max(0, Math.ceil((L.sleepAt - Date.now()) / 60000)) : 0;
+  $('#lb-sleep').textContent = left ? `⏱ ${left}′` : '⏱';
+}
+$('#lb-sleep').addEventListener('click', () => {
+  const i = (SLEEP_STEPS.indexOf(L.sleepMin || 0) + 1) % SLEEP_STEPS.length;
+  L.sleepMin = SLEEP_STEPS[i];
+  clearInterval(L.sleepT);
+  L.sleepAt = L.sleepMin ? Date.now() + L.sleepMin * 60000 : 0;
+  if (L.sleepMin) L.sleepT = setInterval(() => {
+    if (!L.on) { clearSleep(); return; }
+    if (Date.now() >= L.sleepAt) { clearSleep(); stopListen(); toast('定时到了，已停止朗读', 3000); return; }
+    updateSleepLabel();
+  }, 5000);
+  updateSleepLabel();
+  toast(L.sleepMin ? `${L.sleepMin} 分钟后自动停止朗读` : '已取消定时');
+});
+function clearSleep() { clearInterval(L.sleepT); L.sleepAt = 0; L.sleepMin = 0; updateSleepLabel(); }
+
 /* ---------- 阅读时屏幕常亮 ---------- */
 async function requestWake() { try { R.wake = await navigator.wakeLock?.request('screen'); } catch {} }
 function releaseWake() { try { R.wake?.release(); } catch {} R.wake = null; }
@@ -3165,14 +3530,14 @@ document.addEventListener('visibilitychange', () => {
   $('#grid').innerHTML = '<div class="empty" style="grid-column:1/-1">正在同步书架…</div>';
   const pending = initCloud().catch(e => { console.warn(e); return null; });
   const first = await Promise.race([pending, sleep(10000).then(() => 'timeout')]);
-  if (first && first !== 'timeout') cloud = first;
+  if (first && first !== 'timeout') { cloud = first; initMisc(); }
   S.books = await DB.all('books');
   goTab('library');
   setTimeout(repairUploads, 3000);
   if (first === 'timeout') {
     toast('暂时连不上同步，先显示本机数据', 3000);
     const late = await pending;
-    if (late) { cloud = late; S.books = await DB.all('books'); goTab(S.tab); toast('已连上同步'); setTimeout(repairUploads, 3000); }
+    if (late) { cloud = late; initMisc(); S.books = await DB.all('books'); goTab(S.tab); toast('已连上同步'); setTimeout(repairUploads, 3000); }
   }
 })();
 </script>
