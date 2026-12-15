@@ -115,7 +115,8 @@
   .sort-opt.on::after { content: "✓"; margin-left: auto; }
   .chip { padding: 7px 14px; border-radius: 999px; background: var(--card); font-size: 14px; color: var(--sub); white-space: nowrap; box-shadow: var(--shadow); }
   .chip.on { background: var(--text); color: var(--bg); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 20px 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(98px * var(--k, 1)), 1fr)); gap: calc(20px * var(--k, 1)) calc(14px * var(--k, 1)); }
+  .grid.small .book .t { font-size: 11px; } .grid.small .book .tg { font-size: 10px; } .grid.small .cover .gen span { font-size: 10px; } .grid.small .folder { border-radius: 10px; } .grid.small .cover .badge { display: none; } .grid.small .folder .cover .gen span { font-size: 7px; }
   .book { text-align: left; display: flex; flex-direction: column; gap: 6px; }
   .book .t { font-size: 13px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .cover {
@@ -203,7 +204,7 @@
     .view { padding-left: 32px; padding-right: 32px; }
     #v-library { max-width: 1180px; }
     .top h1 { font-size: 34px; }
-    .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 28px 22px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(calc(132px * var(--k, 1)), 1fr)); gap: calc(28px * var(--k, 1)) calc(22px * var(--k, 1)); }
     .book .t { font-size: 14px; }
     .cover .gen span { font-size: 17px; }
     #v-library .continue { max-width: 560px; }
@@ -320,6 +321,14 @@
   .book { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: transform .15s ease; }
   .book img { pointer-events: none; -webkit-user-drag: none; }
   .book.pressing { transform: scale(.94); }
+  .book.lifted { transform: scale(1.07); }
+  .book.drag-src { opacity: .22; }
+  .drag-ghost { position: fixed; z-index: 200; pointer-events: none; margin: 0; opacity: .92; transform: scale(1.07) rotate(-2deg); filter: drop-shadow(0 10px 18px rgba(0,0,0,.3)); transition: none; }
+  .book.drop-before::before, .book.drop-after::after { content: ''; position: absolute; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--accent); z-index: 3; }
+  .book.drop-before::before { left: calc(-7px * var(--k, 1) - 2px); } .book.drop-after::after { right: calc(-7px * var(--k, 1) - 2px); }
+  .book.drop-into .folder { outline: 3px solid var(--accent); outline-offset: 2px; transform: scale(1.05); }
+  #group-head.drop-out { outline: 2px dashed var(--accent); outline-offset: 6px; border-radius: 8px; }
+  body.dragging { -webkit-user-select: none; user-select: none; }
   .bm-head { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
   .bm-head .cover { width: 54px; flex: none; }
   .bm-head h3 { margin: 0 0 4px; }
@@ -572,6 +581,8 @@
   <div class="seg" id="sort-dir"><button data-r="0">正常顺序</button><button data-r="1">反过来</button></div>
   <div class="muted" style="font-size:13px;margin-top:14px">同一个标签的书</div>
   <div class="seg" id="sort-folder"><button data-f="1">收进文件夹</button><button data-f="0">全部摊开</button></div>
+  <div class="muted" style="font-size:13px;margin-top:14px">图标大小</div>
+  <div class="seg" id="sort-size"><button data-z="l">大</button><button data-z="m">中</button><button data-z="s">小</button></div>
 </div></div>
 
 <div class="sheet-wrap" id="sh-bookmenu"><div class="sheet"><div class="grip"></div>
@@ -1362,9 +1373,9 @@ async function importFile(file, inZip = false, group = '') {
 /* =========================================================
    面板（底部弹出）
    ========================================================= */
-function openSheet(id) { $('#' + id).classList.add('open'); }
+function openSheet(id) { const w = $('#' + id); w.classList.add('open'); w._at = Date.now(); }
 function closeSheet(id) { $('#' + id).classList.remove('open'); }
-$$('.sheet-wrap').forEach(w => w.addEventListener('click', e => { if (e.target === w) w.classList.remove('open'); }));
+$$('.sheet-wrap').forEach(w => w.addEventListener('click', e => { if (e.target === w && Date.now() - (w._at || 0) > 450) w.classList.remove('open'); }));
 
 /* =========================================================
    导航
@@ -1442,7 +1453,8 @@ async function renderLibrary() {
       <div class="bar"><i style="width:${progressOf(b) * 100}%"></i></div>
     </button>`;
   // 同一个标签的书收进一个文件夹（按第一个标签）；点开标签、搜索、多选时摊开
-  const flat = settings.libFolders === false || S.group || lq || S.sel, seen = new Set(), tiles = [];
+  const flat = settings.libFolders === false || S.group || lq || S.sel, seen = new Set(), tiles = [], groups = [];
+  applyTileSize();
   for (const b of list) {
     const g = !flat && b.tags[0];
     if (g) {
@@ -1458,11 +1470,13 @@ async function renderLibrary() {
       <div class="t">${esc(g)}</div>
       <div class="tg">${members.length} 本${reading ? ` · <span class="st reading">在读 ${reading}</span>` : ''}</div>
     </button>`);
+        groups.push(members.map(x => x.id));
         continue;
       }
     }
-    tiles.push(tile(b));
+    tiles.push(tile(b)); groups.push([b.id]);
   }
+  S.tileGroups = groups;
   $('#grid').innerHTML = tiles.join('');
   $('#lib-empty').hidden = S.books.length > 0;
   $('#lib-tools').hidden = S.books.length < 2;
@@ -1479,7 +1493,10 @@ $('#chips').addEventListener('click', e => {
 const zhCmp = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' }).compare;
 const recentOf = b => b.lastReadAt || b.addedAt || 0;
 const STATUS_ORDER = { reading: 0, new: 1, done: 2 };
+let ordSrc = null, ordMap = null;
+const ordOf = b => { if (ordSrc !== settings.libOrder) { ordSrc = settings.libOrder; ordMap = new Map((ordSrc || []).map((id, i) => [id, i])); } return ordMap.has(b.id) ? ordMap.get(b.id) : 1e9; };
 const SORTS = {
+  manual: { name: '手动（长按拖动来排）', short: '手动', cmp: (a, b) => ordOf(a) - ordOf(b) || recentOf(b) - recentOf(a) },
   default: { name: '默认（在读的排前面）', short: '默认', cmp: (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || recentOf(b) - recentOf(a) },
   read: { name: '最近读过', short: '最近读过', cmp: (a, b) => recentOf(b) - recentOf(a) },
   added: { name: '最近添加', short: '最近添加', cmp: (a, b) => (b.addedAt || 0) - (a.addedAt || 0) },
@@ -1493,12 +1510,24 @@ function openSort() {
   $('#sort-list').innerHTML = Object.entries(SORTS).map(([k, v]) => `<button class="action sort-opt ${k === cur ? 'on' : ''}" data-k="${k}">${v.name}</button>`).join('');
   $$('#sort-dir button').forEach(b => b.classList.toggle('on', (b.dataset.r === '1') === !!settings.libSortRev));
   $$('#sort-folder button').forEach(b => b.classList.toggle('on', (b.dataset.f === '1') === (settings.libFolders !== false)));
+  $$('#sort-size button').forEach(b => b.classList.toggle('on', b.dataset.z === (settings.libSize || 'l')));
   openSheet('sh-sort');
 }
 $('#sort-list').addEventListener('click', e => {
   const o = e.target.closest('[data-k]'); if (!o) return;
   settings.libSort = o.dataset.k; saveSettings();
   closeSheet('sh-sort'); renderLibrary();
+});
+const TILE_K = { l: 1, m: 0.76, s: 0.6 };
+function applyTileSize() {
+  const z = TILE_K[settings.libSize] ? settings.libSize : 'l';
+  $('#grid').style.setProperty('--k', TILE_K[z]);
+  $('#grid').classList.toggle('small', z !== 'l');
+}
+$('#sort-size').addEventListener('click', e => {
+  const o = e.target.closest('[data-z]'); if (!o) return;
+  settings.libSize = o.dataset.z; saveSettings(); applyTileSize();
+  $$('#sort-size button').forEach(b => b.classList.toggle('on', b === o));
 });
 $('#sort-folder').addEventListener('click', e => {
   const o = e.target.closest('[data-f]'); if (!o) return;
@@ -1521,20 +1550,116 @@ $('#grid').addEventListener('click', e => {
   openDetail(b.dataset.id);
 });
 // 长按封面：弹出快捷菜单
-let longPress = null;
+let longPress = null, drag = null;
 function endPress() { if (longPress) { clearTimeout(longPress.t); longPress.el.classList.remove('pressing'); if (!longPress.fired) longPress = null; } }
 $('#grid').addEventListener('pointerdown', e => {
-  const b = e.target.closest('.book'); if (!b || e.button > 0 || !b.dataset.id || S.sel) return;
+  const b = e.target.closest('.book'); if (!b || e.button > 0 || !(b.dataset.id || b.dataset.folder) || S.sel) return;
   longPress = { el: b, x: e.clientX, y: e.clientY, fired: false };
   b.classList.add('pressing');
-  longPress.t = setTimeout(() => { longPress.fired = true; b.classList.remove('pressing'); openBookMenu(b.dataset.id); }, 480);
+  longPress.t = setTimeout(() => { longPress.fired = true; b.classList.remove('pressing'); b.classList.add('lifted'); try { navigator.vibrate?.(8); } catch {} }, 420);
 });
 $('#grid').addEventListener('pointermove', e => { if (longPress && !longPress.fired && Math.hypot(e.clientX - longPress.x, e.clientY - longPress.y) > 10) endPress(); });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('#grid').addEventListener(ev, endPress));
+
+// 长按后：不动就松手 = 打开菜单；拖动 = 挪位置 / 放进文件夹
+const folderMembers = name => S.books.filter(b => b.tags[0] === name && S.shown.includes(b.id)).map(b => b.id);
+function startDrag(e) {
+  const el = longPress.el, r = el.getBoundingClientRect();
+  const ghost = el.cloneNode(true);
+  ghost.classList.remove('lifted'); ghost.classList.add('drag-ghost');
+  ghost.style.width = r.width + 'px'; ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px';
+  document.body.appendChild(ghost);
+  el.classList.remove('lifted'); el.classList.add('drag-src');
+  document.body.classList.add('dragging');
+  drag = { el, ghost, folder: el.dataset.folder || '', ids: el.dataset.id ? [el.dataset.id] : folderMembers(el.dataset.folder),
+    ox: e.clientX - r.left, oy: e.clientY - r.top, x: e.clientX, y: e.clientY, tile: null, mode: null };
+  drag.timer = setInterval(() => {
+    const v = drag.y < 110 ? -14 : drag.y > window.innerHeight - 130 ? 14 : 0;
+    if (v) { window.scrollBy(0, v); markDrop(); }
+  }, 16);
+}
+function clearDropMarks() {
+  $$('#grid .drop-before, #grid .drop-after, #grid .drop-into').forEach(x => x.classList.remove('drop-before', 'drop-after', 'drop-into'));
+  $('#group-head').classList.remove('drop-out');
+}
+function markDrop() {
+  clearDropMarks(); drag.tile = null; drag.mode = null;
+  const t = document.elementFromPoint(drag.x, drag.y); if (!t) return;
+  if (S.group && t.closest('#group-head')) { drag.mode = 'out'; $('#group-head').classList.add('drop-out'); return; }
+  const tile = t.closest('#grid .book'); if (!tile || tile === drag.el) return;
+  const r = tile.getBoundingClientRect(), fx = (drag.x - r.left) / r.width;
+  drag.tile = tile;
+  drag.mode = tile.dataset.folder && !drag.folder && fx > 0.22 && fx < 0.78 ? 'into' : fx < 0.5 ? 'before' : 'after';
+  tile.classList.add('drop-' + drag.mode);
+}
+function moveDrag(e) {
+  drag.x = e.clientX; drag.y = e.clientY;
+  drag.ghost.style.left = (e.clientX - drag.ox) + 'px'; drag.ghost.style.top = (e.clientY - drag.oy) + 'px';
+  markDrop();
+}
+async function endDrag(commit) {
+  const d = drag; drag = null;
+  clearInterval(d.timer); d.ghost.remove(); d.el.classList.remove('drag-src'); clearDropMarks();
+  document.body.classList.remove('dragging');
+  if (!commit || !d.mode) return;
+  const books = d.ids.map(id => S.books.find(b => b.id === id)).filter(Boolean);
+  if (d.mode === 'into') {
+    const name = d.tile.dataset.folder;
+    if (settings.libSort === 'manual' && settings.libOrder) {
+      // 文件夹留在原地：新放进去的书排到它最后一本的后面
+      const moving = new Set(d.ids), members = new Set(folderMembers(name));
+      const order = settings.libOrder.filter(id => !moving.has(id));
+      let last = -1; order.forEach((id, i) => { if (members.has(id)) last = i; });
+      order.splice(last + 1, 0, ...d.ids);
+      settings.libOrder = order; saveSettings();
+    }
+    for (const b of books) { b.tags = [name, ...b.tags.filter(t => t !== name)]; await saveBook(b); }
+    toast(`已放进「${name}」`);
+  } else if (d.mode === 'out') {
+    const name = S.group;
+    for (const b of books) { b.tags = b.tags.filter(t => t !== name); await saveBook(b); }
+    toast(`已从「${name}」拿出来`);
+  } else {
+    // 以现在看到的顺序为准，变成手动排序
+    const key = SORTS[settings.libSort] ? settings.libSort : 'default';
+    const all = S.books.slice().sort(SORTS[key].cmp); if (settings.libSortRev) all.reverse();
+    let order = all.map(b => b.id);
+    const whole = S.filter === 'all' && !S.group && !$('#lib-search').value.trim();
+    if (whole) { const front = S.tileGroups.flat(), fs = new Set(front); order = [...front, ...order.filter(id => !fs.has(id))]; }
+    const tIds = d.tile.dataset.id ? [d.tile.dataset.id] : folderMembers(d.tile.dataset.folder);
+    const moving = new Set(d.ids);
+    const anchorList = order.filter(id => tIds.includes(id) && !moving.has(id));
+    const anchor = d.mode === 'before' ? anchorList[0] : anchorList[anchorList.length - 1];
+    order = order.filter(id => !moving.has(id));
+    const i = anchor ? order.indexOf(anchor) + (d.mode === 'after' ? 1 : 0) : order.length;
+    order.splice(i, 0, ...d.ids);
+    const first = settings.libSort !== 'manual';
+    settings.libOrder = order; settings.libSort = 'manual'; settings.libSortRev = false; saveSettings();
+    if (first) toast('已改成「手动排序」，顺序按你拖的来', 2600);
+  }
+  renderLibrary();
+}
+document.addEventListener('pointermove', e => {
+  if (!longPress?.fired) return;
+  if (!drag) { if (Math.hypot(e.clientX - longPress.x, e.clientY - longPress.y) > 8) startDrag(e); else return; }
+  moveDrag(e);
+});
+function releasePress(commit) {
+  if (!longPress?.fired) return;
+  const lp = longPress;
+  lp.el.classList.remove('lifted');
+  if (drag) endDrag(commit);
+  else if (commit && lp.el.dataset.id) openBookMenu(lp.el.dataset.id);
+  setTimeout(() => { if (longPress === lp) longPress = null; }, 350); // 吞掉紧跟着的那一下点击
+}
+document.addEventListener('pointerup', () => releasePress(true));
+document.addEventListener('pointercancel', () => releasePress(false));
+// 长按抬起后，手指移动是拖书，不让页面跟着滚
+document.addEventListener('touchmove', e => { if (longPress?.fired) e.preventDefault(); }, { passive: false });
 $('#grid').addEventListener('contextmenu', e => {
   const b = e.target.closest('.book'); if (!b) return;
   e.preventDefault();
-  if (!b.dataset.id || S.sel) return;
+  if (!b.dataset.id || S.sel || longPress) return; // 触屏长按由松手时处理
   if (!$('#sh-bookmenu').classList.contains('open')) openBookMenu(b.dataset.id);
 });
 $('#continue').addEventListener('click', e => {
@@ -3507,7 +3632,7 @@ function initMisc() {
     }, e => console.warn('misc', e));
   } catch (e) { console.warn('misc', e); }
 }
-const SYNC_KEYS = ['fontSize', 'lineHeight', 'theme', 'font', 'goal', 'turnAnim', 'ttsRate', 'libSort', 'libSortRev', 'libFolders', 'pdfEnhance', 'pdfCrop', 'pdfSpread'];
+const SYNC_KEYS = ['fontSize', 'lineHeight', 'theme', 'font', 'goal', 'turnAnim', 'ttsRate', 'libSort', 'libSortRev', 'libFolders', 'libOrder', 'libSize', 'pdfEnhance', 'pdfCrop', 'pdfSpread'];
 let settingsT;
 function pushSettings() {
   clearTimeout(settingsT);
