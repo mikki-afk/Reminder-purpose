@@ -337,6 +337,14 @@
   #rd-selbar button + button { border-left: 1px solid rgba(255,255,255,.28); }
   #rd-listen.on { color: var(--accent); }
   #rd-content .tts-on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); }
+  #ai-orb { position: absolute; z-index: 40; right: 12px; bottom: calc(var(--bottom) + 92px); width: 46px; height: 46px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 20px; color: #fff; background: var(--accent); opacity: .5;
+    box-shadow: 0 4px 14px rgba(0,0,0,.28); touch-action: none; -webkit-user-select: none; user-select: none; transition: opacity .2s, transform .15s; }
+  #ai-orb:active, #ai-orb.moving { opacity: 1; transform: scale(1.1); }
+  #ai-orb.busy { opacity: 1; animation: orbPulse 1.1s ease-in-out infinite; }
+  #ai-orb.unread { opacity: 1; }
+  #ai-orb.unread::after { content: ''; position: absolute; right: 1px; top: 1px; width: 12px; height: 12px; border-radius: 50%; background: #e5484d; border: 2px solid #fff; }
+  @keyframes orbPulse { 50% { transform: scale(1.14); box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 25%, transparent); } }
   #listen-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 30px); z-index: 70; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 14px; border-radius: 999px; background: rgba(30,25,20,.92); color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.3); max-width: 92vw; font-size: 13px; }
   #reader:not([hidden]):not(.hide-bars) ~ #listen-bar { bottom: calc(var(--bottom) + 128px); }
   #listen-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; margin-right: 4px; }
@@ -461,6 +469,7 @@
       <button id="rd-mynotes"><b>❝</b>本书笔记</button>
     </div>
   </footer>
+  <button id="ai-orb" aria-label="问 Claude" hidden>✦</button>
   <div id="rd-selbar" hidden>
     <button data-a="note">✎ 摘抄</button>
     <button data-a="explain" class="ai-only">解释</button>
@@ -531,6 +540,11 @@
   <div class="opt-row pdf-only"><span>双页</span>
     <div class="zooms" id="s-spread">
       <button data-v="1">横屏时并排两页</button><button data-v="0">始终单页</button>
+    </div>
+  </div>
+  <div class="opt-row"><span>小圆球</span>
+    <div class="zooms" id="s-orb">
+      <button data-v="1">显示 Claude 小圆球</button><button data-v="0">隐藏</button>
     </div>
   </div>
   <div class="opt-row"><span>翻页</span>
@@ -1984,6 +1998,7 @@ const R = { book: null, chapters: null, ch: 0, offsets: [], total: 1, timer: nul
 const sc = $('#rd-scroll');
 
 function applyReaderSettings() {
+  if (typeof placeOrb === 'function') placeOrb();
   $('#reader').classList.toggle('paged', settings.turnAnim !== 'scroll');
   const r = $('#reader');
   r.dataset.theme = settings.theme;
@@ -2892,6 +2907,46 @@ async function aiOpen(bookId) {
   renderAi();
   fitAiSheet();
   openSheet('sh-ai');
+  $('#ai-orb').classList.remove('unread');
+}
+
+/* ---------- 书页角落的 Claude 小圆球：点开聊天，可以拖到别处 ---------- */
+function placeOrb() {
+  const orb = $('#ai-orb');
+  orb.hidden = settings.orb === false;
+  $$('#s-orb button').forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === (settings.orb !== false)));
+  const p = settings.orbPos;
+  if (!p) { orb.style.left = orb.style.top = ''; orb.style.right = orb.style.bottom = ''; return; }
+  const w = window.innerWidth, h = window.innerHeight;
+  orb.style.right = orb.style.bottom = 'auto';
+  orb.style.left = (p.side === 'l' ? 12 : w - 58) + 'px';
+  orb.style.top = clamp(p.y * h, 70, h - 150) + 'px';
+}
+{
+  const orb = $('#ai-orb'); let d = null;
+  orb.addEventListener('pointerdown', e => { d = { x: e.clientX, y: e.clientY, moved: false, r: orb.getBoundingClientRect() }; try { orb.setPointerCapture(e.pointerId); } catch {} });
+  orb.addEventListener('pointermove', e => {
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) return;
+    d.moved = true; orb.classList.add('moving');
+    orb.style.right = orb.style.bottom = 'auto';
+    orb.style.left = clamp(d.r.left + e.clientX - d.x, 4, window.innerWidth - 50) + 'px';
+    orb.style.top = clamp(d.r.top + e.clientY - d.y, 60, window.innerHeight - 70) + 'px';
+  });
+  const up = e => {
+    if (!d) return; const dd = d; d = null; orb.classList.remove('moving');
+    if (e.type === 'pointercancel') { placeOrb(); return; }
+    if (!dd.moved) { if (R.book) aiOpen(R.book.id); return; }
+    const r = orb.getBoundingClientRect();
+    settings.orbPos = { side: r.left + r.width / 2 < window.innerWidth / 2 ? 'l' : 'r', y: r.top / window.innerHeight };
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+    placeOrb();
+  };
+  orb.addEventListener('pointerup', up); orb.addEventListener('pointercancel', up);
+  orb.addEventListener('click', e => e.stopPropagation());
+  window.addEventListener('resize', placeOrb);
+  $('#s-orb').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; settings.orb = b.dataset.v === '1'; saveSettings(); placeOrb(); });
+  placeOrb();
 }
 function setAiQuote(q) {
   AI.quote = q || '';
@@ -3029,6 +3084,9 @@ const AI_ERR = {
   empty_completion: 'Claude 没有给出回答，换个问法试试。',
 };
 function setSendBtn() {
+  const orb = $('#ai-orb'), was = orb.classList.contains('busy');
+  orb.classList.toggle('busy', AI.busy);
+  if (was && !AI.busy && !$('#sh-ai').classList.contains('open')) orb.classList.add('unread'); // 收起时回答完了：亮个红点
   $('#ai-send').textContent = AI.busy ? '■' : '↑';
   $('#ai-send').setAttribute('aria-label', AI.busy ? '停止' : '发送');
 }
@@ -3632,7 +3690,7 @@ function initMisc() {
     }, e => console.warn('misc', e));
   } catch (e) { console.warn('misc', e); }
 }
-const SYNC_KEYS = ['fontSize', 'lineHeight', 'theme', 'font', 'goal', 'turnAnim', 'ttsRate', 'libSort', 'libSortRev', 'libFolders', 'libOrder', 'libSize', 'pdfEnhance', 'pdfCrop', 'pdfSpread'];
+const SYNC_KEYS = ['fontSize', 'lineHeight', 'theme', 'font', 'goal', 'turnAnim', 'ttsRate', 'orb', 'libSort', 'libSortRev', 'libFolders', 'libOrder', 'libSize', 'pdfEnhance', 'pdfCrop', 'pdfSpread'];
 let settingsT;
 function pushSettings() {
   clearTimeout(settingsT);
